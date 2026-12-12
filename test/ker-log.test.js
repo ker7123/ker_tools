@@ -1,0 +1,120 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Offline test of ker-log 1.0.0 and the KER Log app's control client, on a POSIX box:
+// fake SOME/IP (fixtures/fake-someip.js), fake grabber, a fake "USB stick" folder, a fake /var/opt.
+//
+//   node test/ker-log.test.js
+'use strict';
+const assert = require('assert');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { spawn } = require('child_process');
+const { KerLogControl } = require('../app/ker_log/src/control.js');
+
+const ROOT = path.join(__dirname, '..');
+const T = fs.mkdtempSync(path.join(os.tmpdir(), 'kerlog-'));
+const stick = path.join(T, 'usb');
+const sys = path.join(T, 'sys');
+['usb/ker-drive-log/logs', 'usb/mgu-export', 'sys/var/opt/ker-ambient/log', 'sys/var/opt/ker-cluster', 'sys/etc'].forEach((d) => fs.mkdirSync(path.join(T, d), { recursive: true }));
+fs.writeFileSync(path.join(stick, 'ker-drive-log/logs/old.jsonl'), 'old');
+fs.writeFileSync(path.join(stick, 'keep-me.txt'), 'not ours');
+fs.writeFileSync(path.join(sys, 'var/opt/ker-ambient/log/ambient.log'), 'ambient log\n');
+fs.writeFileSync(path.join(sys, 'var/opt/ker-cluster/status.txt'), 'cluster status\n');
+fs.writeFileSync(path.join(sys, 'etc/os-release'), 'NAME=test\n');
+const mounts = path.join(T, 'mounts');
+fs.writeFileSync(mounts, '');   // no stick at first
+const ctlPath = path.join(T, 'ctl', 'ctl.sock');
+
+const env = Object.assign({}, process.env, {
+    KER_LOG_ROOT: path.join(T, 'car'), KER_LOG_MOUNTS: mounts, KER_LOG_CTL: ctlPath, KER_LOG_SYS: sys,
+    KER_LOG_SOMEIP: path.join(__dirname, 'fixtures', 'fake-someip.js'), KER_LOG_CATALOG: path.join(__dirname, 'fixtures', 'catalog.json'),
+    KER_LOG_GRABBER: path.join(__dirname, 'fixtures', 'fake-grabber.sh'),
+    KER_LOG_CENTER_FIRST: '300', KER_LOG_CENTER_EVERY: '700', KER_LOG_USB_FIRST: '600000' });
+const child = spawn(process.execPath, [path.join(ROOT, 'native', 'ker-log', 'ker-log.js')], { env: env, stdio: ['ignore', 'inherit', 'inherit'] });
+const c = new KerLogControl({ ctlPath: ctlPath, retryMs: 200 });
+const until = (fn, ms, what) => new Promise((res, rej) => {
+    const t0 = Date.now();
+    const tick = () => { let ok = false; try { ok = fn(); } catch (e) {} if (ok) res(); else if (Date.now() - t0 > ms) rej(new Error('timeout: ' + what)); else setTimeout(tick, 50); };
+    tick();
+});
+const logLines = () => fs.readdirSync(path.join(T, 'car', 'logs')).map((n) => fs.readFileSync(path.join(T, 'car', 'logs', n), 'utf8'))
+    .join('').split('\n').filter(Boolean).map((l) => JSON.parse(l));
+
+(async () => {
+    // offline texts
+    const off = new KerLogControl({ ctlPath: path.join(T, 'none.sock') });
+    assert.ok(/연결 중/.test(off.recordText()));
+    off.ctl.link = 'absent';
+    assert.ok(/꺼져 있음/.test(off.recordText()));
+    assert.strictEqual(off.canRun(), false);
+
+    c.open();
+    await until(() => c.connected(), 5000, 'connect');
+    assert.ok(/기록 중/.test(c.recordText()), c.recordText());
+    assert.ok(/USB 없음/.test(c.usbText()));
+    assert.strictEqual(c.canRun(), false);
+
+    // signals: counters dropped, so the belt is written twice (first value, then the buckle change), not five times
+    await until(() => fs.readdirSync(path.join(T, 'car', 'logs')).length && logLines().filter((l) => l.k === 'v' && l.s === 'Belt.StatusBeltContactSeatOccupying').length === 2, 8000, 'belt lines');
+    await new Promise((r) => setTimeout(r, 2500));
+    const L = logLines();
+    const belt = L.filter((l) => l.s === 'Belt.StatusBeltContactSeatOccupying');
+    assert.strictEqual(belt.length, 2, 'belt written once per real change');
+    assert.ok(!('cRCStatusBeltContactSeatOccupying' in belt[0].v) && !('aliveCounterStatusBeltContactSeatOccupying' in belt[0].v), 'counters dropped');
+    assert.strictEqual(L.filter((l) => l.s === 'Light.Indicators').length, 3);
+    const sp = L.filter((l) => l.s === 'Speed.vehicleSpeed');
+    assert.strictEqual(sp.length, 2, 'speed: 0 then 640 (the alive counter alone is no change)');
+    assert.ok(L.filter((l) => l.k === 'v' && l.spd !== undefined).every((l) => typeof l.spd === 'number'), 'spd is a number');
+    assert.ok(L.some((l) => l.k === 'n' && /LCA: service 53253/.test(l.v)), 'LCA asked for');
+
+    // centre screen JPEGs
+    await until(() => (c.status.center || {}).n >= 2, 15000, 'two screens');
+    const jpgs = fs.readdirSync(path.join(T, 'car', 'center')).filter((n) => /\.jpg$/.test(n));
+    const j = fs.readFileSync(path.join(T, 'car', 'center', jpgs[0]));
+    assert.ok(j[0] === 0xff && j[1] === 0xd8 && j[j.length - 2] === 0xff && j[j.length - 1] === 0xd9, 'a JPEG');
+    assert.ok(/센터 화면 [2-9]/.test(c.screensText()), c.screensText());
+
+    // plug in the stick
+    fs.writeFileSync(mounts, '/dev/sda1 ' + stick + ' vfat rw,relatime 0 0\n');
+    await until(() => c.hasUsb(), 5000, 'usb seen');
+    assert.ok(/옛 폴더 2개/.test(c.usbText()), c.usbText());
+    assert.ok(c.canRun());
+
+    c.copy();
+    await until(() => c.status.last && c.status.last.what === 'copy' && !c.busy(), 10000, 'copy done');
+    assert.ok(c.status.last.ok, c.status.last.text);
+    assert.ok(/완료/.test(c.lastText()), c.lastText());
+    const base = path.join(stick, 'ker-log');
+    assert.ok(fs.readdirSync(path.join(base, 'logs')).length >= 1);
+    assert.ok(fs.readdirSync(path.join(base, 'center')).length >= 2);
+    assert.strictEqual(fs.readFileSync(path.join(base, 'apps/ambient/ambient.log'), 'utf8'), 'ambient log\n');
+    assert.ok(fs.existsSync(path.join(base, 'apps/cluster/status.txt')));
+    assert.ok(/ker-log 1\.0\.0/.test(fs.readFileSync(path.join(base, 'status.txt'), 'utf8')));
+
+    // mirror: a screen the car no longer has disappears from the stick too
+    fs.writeFileSync(path.join(base, 'center', 'scr-19990101-000000.jpg'), 'stale');
+    c.copy();
+    await until(() => !c.busy() && c.status.last.agoSec === 0 && !fs.existsSync(path.join(base, 'center', 'scr-19990101-000000.jpg')), 10000, 'stale removed');
+
+    // remove old folders: first press only arms
+    c.cleanOld();
+    assert.ok(/한 번 더/.test(c.cleanText()));
+    assert.ok(fs.existsSync(path.join(stick, 'ker-drive-log')));
+    c.cleanOld();
+    await until(() => c.status.last && c.status.last.what === 'clean' && !c.busy(), 10000, 'clean done');
+    assert.ok(!fs.existsSync(path.join(stick, 'ker-drive-log')) && !fs.existsSync(path.join(stick, 'mgu-export')), 'old folders gone');
+    assert.ok(fs.existsSync(path.join(stick, 'keep-me.txt')), 'other files untouched');
+    assert.ok(/없음/.test(c.cleanText()));
+
+    // full export (camprobe fails without a car, quickly)
+    c.full();
+    await until(() => c.status.last && c.status.last.what === 'full' && !c.busy(), 60000, 'full done');
+    assert.ok(c.status.last.ok, c.status.last.text);
+    const info = path.join(base, 'car-info');
+    ['camera-probe.json', 'diagnostics.txt', 'hmi-files.txt', 'os-release.txt', 'journal/ker-log.txt'].forEach((f) => assert.ok(fs.existsSync(path.join(info, f)), f));
+
+    console.log('ker-log test: all OK');
+    console.log('  page:', [c.recordText(), c.screensText(), c.signalsText(), c.usbText(), c.lastText()].join(' | '));
+    c.close(); child.kill('SIGTERM');
+    process.exit(0);
+})().catch((e) => { console.error('FAIL', e && e.stack || e); child.kill('SIGKILL'); process.exit(1); });

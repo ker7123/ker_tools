@@ -1,0 +1,35 @@
+{
+  "schema": 1,
+  "components": [
+    {
+      "id": "ker-log",
+      "kind": "tool",
+      "title": "KER Log (drive log + USB)",
+      "version": "1.0.0",
+      "path": "native/ker-log",
+      "mguHmi": [
+        "ID7"
+      ],
+      "uninstallable": true,
+      "requires": {
+        "mgu-deploy": "0.7.0"
+      }
+    },
+    {
+      "id": "ker_log",
+      "kind": "app",
+      "title": "KER Log",
+      "version": "1.0.0",
+      "path": "app/ker_log",
+      "build": "unit",
+      "mguHmi": [
+        "ID7"
+      ],
+      "uninstallable": true,
+      "requires": {
+        "ker-log": "1.0.0",
+        "app-privacy": "1.0.0"
+      }
+    }
+  ]
+}

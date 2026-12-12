@@ -1,0 +1,31 @@
+{
+  "id": "ker-log",
+  "kind": "tool",
+  "version": "1.0.0",
+  "title": "KER Log (drive log + USB)",
+  "description": "Background service, the one tool for collecting data from the car (replaces Drive signal logger, Drive log -> USB and SOME/IP catalog -> USB; uninstall those). Listens only: subscribes to the signals the car already broadcasts, sets nothing. Records real changes (counters dropped) to /var/opt/ker-log/logs (30 MB at most) and the centre screen as JPEG every 10 s while moving (30 MB at most). With a USB stick plugged in, <stick>/ker-log/ mirrors them 60 s after start and every 10 min, with the ambient, cluster and AA map apps' logs. The KER Log app shows the state and has the buttons: copy now, full export (car information to ker-log/car-info) and remove the old tools' folders.",
+  "mguHmi": [
+    "ID7"
+  ],
+  "uninstallable": true,
+  "requires": {
+    "mgu-deploy": "0.7.0"
+  },
+  "files": [
+    { "path": "ker-log.js", "mode": "0644" },
+    { "path": "jpeg.js", "mode": "0644" },
+    { "path": "camprobe.js", "mode": "0644" }
+  ],
+  "units": [
+    { "name": "ker-log.service", "from": "ker-log.service" }
+  ],
+  "enable": [
+    { "unit": "ker-log.service", "target": "multi-user.target" }
+  ],
+  "restart": [
+    "ker-log.service"
+  ],
+  "recmgr": [
+    "ker-log"
+  ]
+}

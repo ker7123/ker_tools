@@ -1,0 +1,65 @@
+{
+ "interfaces": {
+  "de.bmw.chassis.SpeedAcceleration": {
+   "name": "SpeedAcceleration",
+   "serviceId": 1,
+   "fields": {
+    "vehicleSpeed": {
+     "notifier": {
+      "eventgroups": [
+       1
+      ],
+      "id": 32769
+     }
+    }
+   }
+  },
+  "de.bmw.dass.BeltContactSeatOccupancy": {
+   "name": "BeltContactSeatOccupancy",
+   "serviceId": 2,
+   "fields": {
+    "StatusBeltContactSeatOccupying": {
+     "notifier": {
+      "eventgroups": [
+       1
+      ],
+      "id": 32769
+     }
+    }
+   }
+  },
+  "de.bmw.body.Light": {
+   "name": "Light",
+   "serviceId": 3,
+   "fields": {
+    "Indicators": {
+     "notifier": {
+      "eventgroups": [
+       1
+      ],
+      "id": 32769
+     }
+    }
+   }
+  },
+  "de.bmw.dass.driverassistanceapplications.LateralCollisionAvoidance": {
+   "name": "LateralCollisionAvoidance",
+   "serviceId": 53253,
+   "events": {
+    "requestWarningSteeringWheelExteriorMirror": {
+     "eventId": 32769
+    }
+   },
+   "fields": {
+    "lateralCollisionAvoidanceQualifiers": {
+     "notifier": {
+      "eventgroups": [
+       1
+      ],
+      "id": 32769
+     }
+    }
+   }
+  }
+ }
+}

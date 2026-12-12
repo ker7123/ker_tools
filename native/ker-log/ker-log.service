@@ -1,0 +1,15 @@
+[Unit]
+Description=ker-log 1.0.0: drive signals (listen only), centre screen JPEGs and USB copy for the ker7123 apps
+RequiresMountsFor=/var/opt
+After=vsomeipd.service winston.service local-fs.target
+
+[Service]
+User=root
+Environment=WAYLAND_DISPLAY=wayland-0 XDG_RUNTIME_DIR=/run/wayland PATH=/usr/bin:/bin:/usr/sbin:/sbin
+ExecStart=/usr/bin/node /var/opt/ker-log/current/ker-log.js
+Restart=on-failure
+RestartSec=10
+Nice=10
+
+[Install]
+WantedBy=multi-user.target

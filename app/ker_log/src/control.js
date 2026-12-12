@@ -1,0 +1,323 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// LineSocket: Copyright (C) 2026 Isaak (from carplay_map_toggle/src/control.js, unchanged)
+/**
+ * control - the KER Log app's client of ker-log's control socket (ker-log 1.0.0).
+ *
+ *   app     -> ker-log  {"cmd":"status"} | {"cmd":"copy"} | {"cmd":"full"} | {"cmd":"cleanOld"}
+ *   ker-log -> app      {"ev":"status", version, upSec, session, services:{up,total,down},
+ *                        logs:{n,bytes}, center:{n,bytes}, centerAgoSec, centerNote, limitsMB:{logs,center},
+ *                        signals:{turn,lca,autohold,mode,pdc}, usb:[{mp,ro,freeMB,old:[...]}],
+ *                        busy:null|'copy'|'full'|'clean', last:{agoSec,what,ok,text}|null}
+ *                       (on connect, after each command and every 2 s)
+ *
+ * KerLogControl turns the status into the page's five lines and three buttons (Korean texts).
+ */
+'use strict';
+
+const EventEmitter = require('events');
+const net = require('net');
+
+const CTL_PATH = '/dev/shm/ker-log/ctl.sock';
+const RETRY_MS = 1000;
+
+/* One newline-delimited-JSON stream socket, reconnecting while open.
+ * link: 'down' | 'up' | 'absent' (ENOENT) | 'refused' (ECONNREFUSED) | 'failed'.
+ * Emits 'connect' and 'close'; each parsed object goes to onMessage(msg). */
+class LineSocket extends EventEmitter {
+    constructor(options) {
+        super();
+        const o = options || {};
+        this.path = o.path;
+        this.retryMs = o.retryMs || RETRY_MS;
+        this._log = o.log || { info() {}, warn() {} };
+        this._onMessage = o.onMessage || function () {};
+        this.link = 'down';
+        this.linkCode = null;
+        this._open = false;
+        this._socket = null;
+        this._buf = '';
+        this._retryTimer = null;
+    }
+
+    open() {
+        if (!this._open) {
+            this._open = true;
+            this._connect();
+        }
+    }
+
+    close() {
+        this._open = false;
+        clearTimeout(this._retryTimer);
+        this._retryTimer = null;
+        if (this._socket) {
+            /* forgotten here, so its late events cannot touch a new connection */
+            this._socket.end();
+            this._socket = null;
+        }
+        this.link = 'down';
+    }
+
+    connected() {
+        return this.link === 'up';
+    }
+
+    send(obj) {
+        if (this._socket && this.link === 'up') {
+            this._socket.write(JSON.stringify(obj) + '\n');
+        }
+    }
+
+    _connect() {
+        if (!this._open || this._socket) {
+            return;
+        }
+        const socket = net.connect(this.path);
+        this._socket = socket;
+        this._buf = '';
+        socket.setEncoding('utf8');
+        socket.on('connect', () => {
+            if (this._socket === socket) {
+                this._log.info(`connected to ${this.path}`);
+                this.link = 'up';
+                this.linkCode = null;
+                this.emit('connect');
+            }
+        });
+        socket.on('data', (chunk) => {
+            if (this._socket === socket) {
+                this._onData(chunk);
+            }
+        });
+        socket.on('error', (err) => {
+            if (this._socket !== socket) {
+                return;
+            }
+            const code = (err && err.code) || 'ERROR';
+            this.link = code === 'ENOENT' ? 'absent' : code === 'ECONNREFUSED' ? 'refused' : 'failed';
+            this.linkCode = code;
+            this._log.warn(`${this.path}: ${code}`);
+        });
+        socket.on('close', () => {
+            if (this._socket !== socket) {
+                return;
+            }
+            this._socket = null;
+            if (this.link === 'up') {
+                this._log.info(`${this.path}: connection closed`);
+                this.link = 'refused';
+            }
+            this.emit('close');
+            this._retryTimer = setTimeout(() => {
+                this._retryTimer = null;
+                this._connect();
+            }, this.retryMs);
+        });
+    }
+
+    _onData(chunk) {
+        this._buf += chunk;
+        let nl;
+        while ((nl = this._buf.indexOf('\n')) >= 0) {
+            const line = this._buf.slice(0, nl).trim();
+            this._buf = this._buf.slice(nl + 1);
+            if (!line) {
+                continue;
+            }
+            let msg = null;
+            try {
+                msg = JSON.parse(line);
+            } catch (e) {
+                this._log.warn(`bad line from ${this.path}: ${line.slice(0, 80)}`);
+            }
+            if (msg) {
+                this._onMessage(msg, line);
+            }
+        }
+    }
+}
+
+
+function mb(bytes) {
+    const m = (bytes || 0) / (1024 * 1024);
+    return m >= 10 ? `${Math.round(m)}MB` : `${m.toFixed(1)}MB`;
+}
+
+function ago(sec) {
+    if (sec < 60) {
+        return '방금';
+    }
+    const min = Math.round(sec / 60);
+    return min < 60 ? `${min}분 전` : `${Math.floor(min / 60)}시간 ${min % 60}분 전`;
+}
+
+const JOB_TEXT = { copy: 'USB로 복사 중…', full: '차량 정보 내보내는 중… (약 1분)', clean: '옛 폴더 지우는 중…' };
+const WHAT_TEXT = { copy: '복사', full: '전체 내보내기', clean: '옛 폴더 지우기' };
+const ARM_MS = 5000;
+
+class KerLogControl extends EventEmitter {
+    /* options: ctlPath, retryMs, log ({info, warn}). Emits 'change'. */
+    constructor(options) {
+        super();
+        const o = options || {};
+        this._log = o.log || { info() {}, warn() {} };
+        this.status = null;
+        this.pressed = null;     /* a command sent, ker-log has not said busy yet */
+        this.armedAt = 0;        /* "remove old folders" needs a second press within 5 s */
+        this.ctl = new LineSocket({
+            path: o.ctlPath || CTL_PATH,
+            retryMs: o.retryMs,
+            log: this._log,
+            onMessage: (msg) => this._onMessage(msg)
+        });
+        this.ctl.on('connect', () => { this.status = null; this.emit('change'); });
+        this.ctl.on('close', () => { this.status = null; this.pressed = null; this.emit('change'); });
+    }
+
+    open() { this.ctl.open(); }
+
+    close() {
+        this.ctl.close();
+        this.status = null;
+        this.pressed = null;
+        this.armedAt = 0;
+        this.emit('change');
+    }
+
+    connected() { return this.ctl.connected() && !!this.status; }
+
+    hasUsb() { return !!(this.status && this.status.usb && this.status.usb.length); }
+
+    busy() { return this.pressed || (this.status && this.status.busy) || null; }
+
+    canRun() { return this.connected() && this.hasUsb() && !this.busy(); }
+
+    hasOld() { return this.hasUsb() && (this.status.usb[0].old || []).length > 0; }
+
+    armed() { return Date.now() - this.armedAt < ARM_MS; }
+
+    _send(cmd, job) {
+        this.pressed = job;
+        this.ctl.send({ cmd: cmd });
+        this.emit('change');
+        /* never stays stuck if ker-log does not answer */
+        setTimeout(() => {
+            if (this.pressed === job) {
+                this.pressed = null;
+                this.emit('change');
+            }
+        }, 10000);
+    }
+
+    copy() {
+        if (this.canRun()) {
+            this._send('copy', 'copy');
+        }
+    }
+
+    full() {
+        if (this.canRun()) {
+            this._send('full', 'full');
+        }
+    }
+
+    cleanOld() {
+        if (!this.canRun() || !this.hasOld()) {
+            return;
+        }
+        if (!this.armed()) {
+            this.armedAt = Date.now();
+            this.emit('change');
+            setTimeout(() => this.emit('change'), ARM_MS + 50);
+            return;
+        }
+        this.armedAt = 0;
+        this._send('cleanOld', 'clean');
+    }
+
+    /* ---- the page's lines ---- */
+    recordText() {
+        if (this.ctl.link === 'down' || (this.ctl.connected() && !this.status)) {
+            return '기록 서비스에 연결 중…';
+        }
+        if (!this.ctl.connected()) {
+            return '기록 서비스가 꺼져 있음 (Store에서 KER Log 설치)';
+        }
+        const s = this.status;
+        const min = Math.floor((s.upSec || 0) / 60);
+        const svc = s.services || {};
+        return `기록 중 ${min}분 · 주행 로그 ${(s.logs || {}).n || 0}개 ${mb((s.logs || {}).bytes)} · 신호 연결 ${svc.up || 0}/${svc.total || 0}`;
+    }
+
+    screensText() {
+        if (!this.connected()) {
+            return ' ';
+        }
+        const s = this.status;
+        const c = s.center || {};
+        const when = s.centerAgoSec === null || s.centerAgoSec === undefined ? '아직 없음' : `마지막 ${ago(s.centerAgoSec)}`;
+        return `센터 화면 ${c.n || 0}장 ${mb(c.bytes)} / 최대 ${(s.limitsMB || {}).center || 30}MB · ${when}`;
+    }
+
+    signalsText() {
+        if (!this.connected()) {
+            return ' ';
+        }
+        const g = this.status.signals || {};
+        return `깜빡이 ${g.turn || 0} · 측후방 ${g.lca || 0} · 오토홀드 ${g.autohold || 0} · 주행모드 ${g.mode || 0} · PDC ${g.pdc || 0}`;
+    }
+
+    usbText() {
+        if (!this.connected()) {
+            return ' ';
+        }
+        if (!this.hasUsb()) {
+            return 'USB 없음 - FAT32 USB를 꽂아 주세요';
+        }
+        const u = this.status.usb[0];
+        const free = u.freeMB >= 1024 ? `${(u.freeMB / 1024).toFixed(1)}GB` : `${u.freeMB}MB`;
+        const old = (u.old || []).length ? ` · 옛 폴더 ${u.old.length}개 있음` : '';
+        return (u.freeMB >= 0 ? `USB 있음 · 여유 ${free}` : 'USB 있음') + old;
+    }
+
+    lastText() {
+        if (!this.connected()) {
+            return ' ';
+        }
+        const job = this.busy();
+        if (job) {
+            return `${JOB_TEXT[job] || '작업 중…'} USB를 빼지 마세요`;
+        }
+        const l = this.status.last;
+        if (!l) {
+            return 'USB 복사 기록 없음 (USB가 있으면 시동 1분 뒤, 10분마다 자동 복사)';
+        }
+        return `${ago(l.agoSec || 0)} ${WHAT_TEXT[l.what] || l.what} ${l.ok ? '완료' : '실패'}: ${l.text}`;
+    }
+
+    copyText() { return this.busy() === 'copy' ? 'USB로 복사 중…' : 'USB로 복사'; }
+
+    fullText() { return this.busy() === 'full' ? '내보내는 중…' : '차량 정보까지 전체 내보내기'; }
+
+    cleanText() {
+        if (this.busy() === 'clean') {
+            return '지우는 중…';
+        }
+        if (this.armed()) {
+            return '한 번 더 누르면 ker-drive-log, mgu-export 폴더를 지웁니다';
+        }
+        return this.hasOld() ? 'USB의 옛 폴더 지우기' : 'USB의 옛 폴더 지우기 (없음)';
+    }
+
+    _onMessage(msg) {
+        if (msg && msg.ev === 'status') {
+            this.status = msg;
+            if (msg.busy) {
+                this.pressed = null;   /* ker-log has taken over */
+            }
+            this.emit('change');
+        }
+    }
+}
+
+module.exports = { KerLogControl, LineSocket, CTL_PATH };

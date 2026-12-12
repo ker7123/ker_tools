@@ -1,0 +1,51 @@
+# ker_tools — KER Log
+
+X4 (G02) MGU / iDrive 7에서 차 데이터를 모으는 도구를 **하나로** 합친 저장소입니다.
+예전 도구 세 개(`Drive signal logger`, `Drive log → USB`, `SOME/IP catalog → USB`, 모두 aa_map_cluster)를 대신합니다.
+
+| Store 항목 | 종류 | 하는 일 |
+|---|---|---|
+| **KER Log (drive log + USB)** `ker-log` 1.0.0 | 백그라운드 서비스 | 주행 신호 기록(듣기만 함), 센터 화면 JPEG, USB 복사, 차량 정보 내보내기 |
+| **KER Log** `ker_log` 1.0.0 | iDrive 앱 화면 | 상태 보기 + 버튼 3개 |
+
+## 설치 (MGU Store)
+1. Store → Settings → **+ Add source** → `ker7123/ker_tools`, 브랜치 `main`
+2. **KER Log (drive log + USB)** 설치 → **KER Log** 설치 (app-privacy 필요)
+3. 예전 도구 삭제: `Drive signal logger`, `Drive log → USB`, `SOME/IP catalog -> USB`
+
+## 쓰는 법
+- 그냥 주행하면 됩니다. FAT32 USB가 꽂혀 있으면 **시동 1분 뒤와 10분마다** 자동으로 USB의 `ker-log/` 폴더에 복사됩니다.
+- iDrive 앱 목록의 **KER Log**:
+  - **USB로 복사** — 지금 바로 복사
+  - **차량 정보까지 전체 내보내기** — 개발용 차량 정보(SOME/IP 카탈로그, HMI 파일 목록, 순정 ACC 그래픽, 카메라 점검, 서비스 로그)를 `ker-log/car-info/`에 (약 1분)
+  - **USB의 옛 폴더 지우기** — 예전 도구가 만든 `ker-drive-log/`, `mgu-export/` 삭제 (두 번 눌러야 지워짐, 다른 파일은 건드리지 않음)
+- 업로드할 때는 USB의 `ker-log/` 폴더 하나만 압축하면 됩니다.
+
+## USB의 ker-log/ 폴더
+```
+ker-log/
+  status.txt            버전, 연결된 신호 서비스, 신호 개수
+  logs/drive-<UTC 시각>.jsonl   주행 기록 (시동/깨어남마다 새 파일)
+  center/scr-<UTC 시각>.jpg     센터 화면 (주행 중 10초마다, 바뀐 화면만)
+  apps/ambient|cluster|aa-map/  엠비언트·계기판·AA 지도 앱 로그
+  car-info/             (전체 내보내기 때만)
+```
+USB 폴더는 차 안의 기록을 그대로 따라갑니다(차에서 지워진 오래된 파일은 USB에서도 지워짐).
+그래서 크기가 **최대 약 60MB + 앱 로그**를 넘지 않습니다 (주행 로그 30MB, 화면 30MB).
+
+## 예전 도구와 달라진 점
+- 체크섬·카운터 값만 바뀐 신호는 기록하지 않음 (예전 로그의 약 3/4이 이것이었음)
+- 센터 화면: 압축 안 된 원본(장당 1~2MB, 최대 300MB) → JPEG(장당 약 100KB, 최대 30MB)
+- 같은 로그를 USB에 두 번 복사하던 것 없앰
+- 측후방(LCA) 이벤트 구독 수정: 이벤트를 속성이 아니라 broadcast로 요청 (예전엔 `Unknown event`로 실패)
+- 속도 판단 수정: 예전엔 속도 대신 카운터 값을 읽어 정차 중에도 "주행 중"으로 봄
+- 계기판 화면 캡처는 뺌 (이 차의 grabber로는 계기판 화면이 없음)
+
+## 개발
+- 테스트(차 없이): `node test/ker-log.test.js`
+- 앱 패키지: `python3 tools/pack_app.py app/ker_log` (src나 트리를 바꾼 뒤 꼭 다시 실행)
+- 로그 읽기: `python3 tools/drive-log/analyze.py <USB의 ker-log 폴더>` → `analysis/report.md`, `timeline.csv`, `gallery.html`
+- 신호 메모: [docs/LOG-NOTES.md](docs/LOG-NOTES.md)
+
+## 라이선스
+GPL-3.0-or-later. 앱(`app/ker_log`)은 carplay_map_toggle (Copyright (C) 2026 Isaak) 기반입니다. BMW 소프트웨어는 포함되어 있지 않습니다.
