@@ -19,7 +19,7 @@ const path = require('path');
 const cp = require('child_process');
 const zlib = require('zlib');
 
-const VERSION = '1.2.0';
+const VERSION = '1.3.0';
 const ROOT = process.env.KER_LOG_ROOT || '/var/opt/ker-log';
 const DATA = path.join(ROOT, 'logs');
 const CENTER = path.join(ROOT, 'center');
@@ -119,19 +119,30 @@ const WANT = [
 // 1.1.0: lane keeping / steering assist is not known on this car: every other catalog interface whose name looks like
 // it is recorded whole (at most one line a second a name). Listens only, as the rest.
 const ASSIST_RE = /Lateral|LaneKeep|LaneDeparture|LaneBoundar|SteeringAssist|HandsO(n|ff)|DrivingAssist|DriverAssist|Spurhalte/i;
+// 1.3.0 surround view ("Tesla view") candidates: object lists from the cameras / radars (position, type, lane of the cars
+// around), e.g. KeepDistanceObjectsLegacy. Recorded whole, one line a second a name (object lists are big and change fast).
+const OBJECT_RE = /Object|TrafficParticipant|RoadUser|Surrounding|EnvironmentModel|Fusion/i;
+const OBJECT_NS = /^de\.bmw\.(dass|environmentalmodel|infotainment\.fasus)\./;
 function discover() {
     if (!db) return;
-    const I = db.interfaces || db, have = new Set(WANT.map((w) => w.id)), found = [];
+    const I = db.interfaces || db, have = new Set(WANT.map((w) => w.id)), found = [], objs = [];
     Object.keys(I).forEach((id) => {
-        if (have.has(id) || !ASSIST_RE.test(id.split('.').pop())) return;
-        const tag = 'X.' + id.split('.').pop();
-        WANT.push({ id: id, tag: tag, all: 1000, names: {} }); found.push(tag);
+        if (have.has(id)) return;
+        const short = id.split('.').pop();
+        if (ASSIST_RE.test(short)) {
+            const tag = 'X.' + short;
+            WANT.push({ id: id, tag: tag, all: 1000, names: {} }); found.push(tag); have.add(id);
+        } else if (OBJECT_NS.test(id) && OBJECT_RE.test(short)) {
+            const tag = 'Obj.' + short;
+            WANT.push({ id: id, tag: tag, all: 1000, avail: true, names: {} }); objs.push(tag); have.add(id);
+        }
     });
     note('assist candidates: ' + (found.length ? found.join(', ') : 'none'));
+    note('object candidates: ' + (objs.length ? objs.join(', ') : 'none'));
 }
 // the counts the app shows (status line "signals")
 const KEY_SIGNALS = { turn: /^Light\.Indicators$/, lca: /^LCA\./, autohold: /^VSM\.StandStillFunction$/, mode: /^FES\.statusFESVehicleDynamicSwitchHMI$/,
-    pdc: /^(PDC|FASuS\.statusPDC)/, cam: /^Cam\./, torque: /^FES\.statusActualValueTorque2$/, assist: /^(FASuS\.display|Lane\.|X\.)/ };
+    pdc: /^(PDC|FASuS\.statusPDC)/, cam: /^Cam\./, objects: /^Obj\./, torque: /^FES\.statusActualValueTorque2$/, assist: /^(FASuS\.display|Lane\.|X\.)/ };
 
 /* ------------------------------------------------------------------ small helpers */
 function mkdirs(d) { try { fs.mkdirSync(d); } catch (e) { if (e.code === 'ENOENT') { mkdirs(path.dirname(d)); fs.mkdirSync(d); } else if (e.code !== 'EEXIST') throw e; } }

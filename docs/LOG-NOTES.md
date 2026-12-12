@@ -63,3 +63,12 @@ VideoDisplayStatus, VideoBuffer (서비스가 뜨고 사라지는 것 + 알림 �
 3. 저속에서 깜빡이 켜고 회전 (순정 화면이 자동으로 바뀌는지도 봐 두기)
 
 분석: report.md의 Key moments에서 `camera` 줄(서비스 available/gone, 상태 값)이 후진·카메라 버튼 시각과 겹치는지 보면 돼요.
+
+### 1.3.0: 테슬라뷰(주변 차 표시) 후보
+
+주변 차의 위치·종류·차선을 담은 물체 목록이 이 차에서 오는지 보려고, 차 신호 목록에서 dass / environmentalmodel / FASuS 아래
+이름이 물체 목록처럼 보이는 인터페이스(`KeepDistanceObjectsLegacy` 등)를 자동으로 찾아 통째로 기록해요(이름마다 1초에 한 줄).
+찾은 목록은 로그의 `object candidates:` 줄에 있어요. 듣기만 해요.
+
+주행 때 할 것: 따로 없어요. 앞차가 있는 길, 옆 차선에 차가 많은 길(시내·고속)을 몇 분씩 달리면 충분해요.
+분석: report.md 신호 표에서 `Obj.` 줄의 값에 여러 물체의 위치·차선이 바뀌며 들어오는지 봐요.

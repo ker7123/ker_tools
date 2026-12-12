@@ -8,6 +8,7 @@ const SCRIPT = {
     'LaneKeepingAssistant.statusLaneKeeping': [{ state: 'AKTIV' }],
     'Lane.LaneMarkings': [{ left: 1 }],
     'DasVideo.dasVideoState': [{ state: 'IDLE' }, { state: 'STREAMING' }],
+    'KeepDistanceObjectsLegacy.objects': [[{ id: 1, x: 30.5, y: -3.4, type: 'CAR' }]],
     'Light.Indicators': [{ statusIndicateDirection: 'BEIDE_BLINKER_AUS' }, { statusIndicateDirection: 'BLINKER_LINKS_EIN' }, { statusIndicateDirection: 'BEIDE_BLINKER_AUS' }]
 };
 const TAGS = { SpeedAcceleration: 'Speed', BeltContactSeatOccupancy: 'Belt', Light: 'Light', LateralCollisionAvoidance: 'LCA', LaneBoundaries: 'Lane' };

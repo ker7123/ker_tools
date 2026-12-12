@@ -5,7 +5,7 @@ X4 (G02) MGU / iDrive 7에서 차 데이터를 모으는 도구를 **하나로**
 
 | Store 항목 | 종류 | 하는 일 |
 |---|---|---|
-| **KER Log (drive log + USB)** `ker-log` 1.2.0 | 백그라운드 서비스 | 주행 신호 기록(듣기만 함), 센터 화면 JPEG, USB 복사, 차량 정보 내보내기 |
+| **KER Log (drive log + USB)** `ker-log` 1.3.0 | 백그라운드 서비스 | 주행 신호 기록(듣기만 함), 센터 화면 JPEG, USB 복사, 차량 정보 내보내기 |
 | **KER Log** `ker_log` 1.1.0 | iDrive 앱 화면 | 상태 보기 + 버튼 3개 |
 
 ## 설치 (MGU Store)
