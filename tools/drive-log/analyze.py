@@ -170,6 +170,7 @@ MOMENT_SIGS = [
     ('coasting', lambda n: n == 'Reset.statusCoastingIgr'),
     ('lane change warning', lambda n: n.startswith('LCA.')),
     ('PDC', lambda n: n in ('PDCFn.statusFunctionActivePDC', 'FASuS.statusPDCStatusFunction')),
+    ('camera', lambda n: n.startswith('Cam.')),
 ]
 
 
@@ -196,6 +197,9 @@ def key_moments(s):
     (mode change, ACC on/off, lane keeping on/off, Auto Hold ...) shows up here by itself."""
     out, spd, last = [], None, {}
     for e in s.events:
+        if e.get('k') == 'avail' and str(e.get('s', '')).startswith('Cam.'):   # a camera service came up / went away
+            out.append((e['ts'], 'camera', e['s'] + ' (service)', 'available' if e.get('v') else 'gone', spd))
+            continue
         if e.get('k') != 'v':
             continue
         n = e['s']

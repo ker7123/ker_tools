@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Offline test of ker-log 1.1.0 and the KER Log app's control client, on a POSIX box:
+// Offline test of ker-log 1.2.0 and the KER Log app's control client, on a POSIX box:
 // fake SOME/IP (fixtures/fake-someip.js), fake grabber, a fake "USB stick" folder, a fake /var/opt.
 //
 //   node test/ker-log.test.js
@@ -70,6 +70,8 @@ const logLines = () => fs.readdirSync(path.join(T, 'car', 'logs')).map((n) => fs
     assert.ok(L.some((l) => l.k === 'n' && /assist candidates: X\.LaneKeepingAssistant/.test(l.v)), 'assist interface found');
     assert.ok(L.some((l) => l.s === 'X.LaneKeepingAssistant.statusLaneKeeping'), 'assist interface recorded');
     assert.ok(L.some((l) => l.s === 'Lane.LaneMarkings'), 'whole interface: unlisted name recorded');
+    assert.ok(L.some((l) => l.s === 'Cam.DasVideo.dasVideoState'), 'camera service: notified value recorded');
+    assert.ok(L.some((l) => l.k === 'avail' && l.s === 'Cam.ICAM2'), 'camera service without notified names: availability recorded');
 
     // centre screen JPEGs
     await until(() => (c.status.center || {}).n >= 2, 15000, 'two screens');
@@ -93,7 +95,7 @@ const logLines = () => fs.readdirSync(path.join(T, 'car', 'logs')).map((n) => fs
     assert.ok(fs.readdirSync(path.join(base, 'center')).length >= 2);
     assert.strictEqual(fs.readFileSync(path.join(base, 'apps/ambient/ambient.log'), 'utf8'), 'ambient log\n');
     assert.ok(fs.existsSync(path.join(base, 'apps/cluster/status.txt')));
-    assert.ok(/ker-log 1\.1\.0/.test(fs.readFileSync(path.join(base, 'status.txt'), 'utf8')));
+    assert.ok(/ker-log 1\.2\.0/.test(fs.readFileSync(path.join(base, 'status.txt'), 'utf8')));
 
     // mirror: a screen the car no longer has disappears from the stick too
     fs.writeFileSync(path.join(base, 'center', 'scr-19990101-000000.jpg'), 'stale');

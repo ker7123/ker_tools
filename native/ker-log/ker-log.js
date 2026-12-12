@@ -19,7 +19,7 @@ const path = require('path');
 const cp = require('child_process');
 const zlib = require('zlib');
 
-const VERSION = '1.1.0';
+const VERSION = '1.2.0';
 const ROOT = process.env.KER_LOG_ROOT || '/var/opt/ker-log';
 const DATA = path.join(ROOT, 'logs');
 const CENTER = path.join(ROOT, 'center');
@@ -100,7 +100,21 @@ const WANT = [
     { id: 'de.bmw.infotainment.misc.MDrive', tag: 'MDrive', names: { dataDisplayGearbox: 'all' } },
     { id: 'de.bmw.infrastructure.VehicleInformation', tag: 'VehInfo', names: { StatusReverseGear: 'all', statusGearboxDrive: 'all', DataPowerTrain2: 1000 } },
     { id: 'de.bmw.environmentalmodel.SignRecognitionFrontCamera', tag: 'SignCam', names: { TrafficSignRecognitionFrontCamera: 1000 } },
-    { id: 'de.bmw.environmentalmodel.LaneBoundaries', tag: 'Lane', all: 1000, names: { LaneChange: 1000 } }
+    { id: 'de.bmw.environmentalmodel.LaneBoundaries', tag: 'Lane', all: 1000, names: { LaneChange: 1000 } },
+    // 1.2.0 camera path for an ID6.5 turn view: Turn View's request (ICAM2Proxy) got no answer on this car, so watch which
+    // camera / video service wakes up while the stock camera is shown (reverse, camera button, PDC at low speed).
+    // Every notified name and the service availability; listens only, asks nothing of the camera.
+    { id: 'de.bmw.infotainment.video.cameraproxy.ICAM2Proxy', tag: 'Cam.ICAM2', inst: '1', all: 'all', avail: true, names: {} },
+    { id: 'de.bmw.infotainment.video.cameraproxy.CameraProxy', tag: 'Cam.Proxy', inst: '1', all: 'all', avail: true, names: {} },
+    { id: 'de.bmw.dass.XView3D', tag: 'Cam.XView3D', inst: '1', all: 1000, avail: true, names: {} },
+    { id: 'de.bmw.infotainment.intelligence.cameraprovider.CameraProvider', tag: 'Cam.Provider', inst: '1', all: 'all', avail: true, names: {} },
+    { id: 'de.bmw.infotainment.video.dasvideo.DasVideo', tag: 'Cam.DasVideo', inst: '1', all: 'all', avail: true, names: {} },
+    { id: 'de.bmw.infotainment.video.cameraplayer.CameraPlayer', tag: 'Cam.Player1', inst: '1', all: 'all', avail: true, names: {} },
+    { id: 'de.bmw.infotainment.video.cameraplayer.CameraPlayer', tag: 'Cam.Player2', inst: '2', all: 'all', avail: true, names: {} },
+    { id: 'de.bmw.infotainment.video.cameraplayer.ParkCameraPlayer', tag: 'Cam.Park', inst: '1', all: 'all', avail: true, names: {} },
+    { id: 'de.bmw.infotainment.video.cameraplayer.NiViCameraPlayer', tag: 'Cam.NiVi', inst: '1', all: 'all', avail: true, names: {} },
+    { id: 'de.bmw.infotainment.video.videodisplaystatus.VideoDisplayStatus', tag: 'Cam.Display', inst: '1', all: 'all', avail: true, names: {} },
+    { id: 'de.bmw.infotainment.video.videobuffer.VideoBuffer', tag: 'Cam.Buffer', inst: 'VideoBuffer', all: 'all', avail: true, names: {} }
 ];
 // 1.1.0: lane keeping / steering assist is not known on this car: every other catalog interface whose name looks like
 // it is recorded whole (at most one line a second a name). Listens only, as the rest.
@@ -117,7 +131,7 @@ function discover() {
 }
 // the counts the app shows (status line "signals")
 const KEY_SIGNALS = { turn: /^Light\.Indicators$/, lca: /^LCA\./, autohold: /^VSM\.StandStillFunction$/, mode: /^FES\.statusFESVehicleDynamicSwitchHMI$/,
-    pdc: /^(PDC|FASuS\.statusPDC)/, torque: /^FES\.statusActualValueTorque2$/, assist: /^(FASuS\.display|Lane\.|X\.)/ };
+    pdc: /^(PDC|FASuS\.statusPDC)/, cam: /^Cam\./, torque: /^FES\.statusActualValueTorque2$/, assist: /^(FASuS\.display|Lane\.|X\.)/ };
 
 /* ------------------------------------------------------------------ small helpers */
 function mkdirs(d) { try { fs.mkdirSync(d); } catch (e) { if (e.code === 'ENOENT') { mkdirs(path.dirname(d)); fs.mkdirSync(d); } else if (e.code !== 'EEXIST') throw e; } }
@@ -557,7 +571,7 @@ function start(w, tries) {
         const missing = Object.keys(w.names).filter((n) => !has(n));
         note(w.tag + ': service ' + entry.serviceId + ' inst ' + w.inst + ', ' + names.length + ' names' + (missing.length ? ', not in the car: ' + missing.join(',') : ''));
     }
-    if (!names.length) { svc[w.tag] = 'off'; return; }
+    if (!names.length && !w.avail) { svc[w.tag] = 'off'; return; }
     if (!svc[w.tag]) svc[w.tag] = 'down';
     const ways = [['generator', () => configGenerated(w, entry, names)], ['direct', () => configDirect(entry)]];
     const tryWay = (i) => {

@@ -7,6 +7,7 @@ const SCRIPT = {
         statusBeltBuckleSwitchDR: i < 5 ? 'SCHALTER_GURTSCHLOSS_NICHT_GESTECKT' : 'SCHALTER_GURTSCHLOSS_GESTECKT' })),
     'LaneKeepingAssistant.statusLaneKeeping': [{ state: 'AKTIV' }],
     'Lane.LaneMarkings': [{ left: 1 }],
+    'DasVideo.dasVideoState': [{ state: 'IDLE' }, { state: 'STREAMING' }],
     'Light.Indicators': [{ statusIndicateDirection: 'BEIDE_BLINKER_AUS' }, { statusIndicateDirection: 'BLINKER_LINKS_EIN' }, { statusIndicateDirection: 'BEIDE_BLINKER_AUS' }]
 };
 const TAGS = { SpeedAcceleration: 'Speed', BeltContactSeatOccupancy: 'Belt', Light: 'Light', LateralCollisionAvoidance: 'LCA', LaneBoundaries: 'Lane' };
