@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// ker-log 1.0.0: one service for everything we collect from the car, and the only thing that writes to the USB stick.
+// ker-log 1.1.0: one service for everything we collect from the car, and the only thing that writes to the USB stick.
 // Replaces ker-drive-logger (0.6.2), "Drive log -> USB" (ker_drive_log_usb) and "SOME/IP catalog -> USB" (ker-someip-export).
 //
 //  - Drive signals: listens only (subscribes to notifications the car already broadcasts; no method is called,
@@ -19,7 +19,7 @@ const path = require('path');
 const cp = require('child_process');
 const zlib = require('zlib');
 
-const VERSION = '1.0.0';
+const VERSION = '1.1.0';
 const ROOT = process.env.KER_LOG_ROOT || '/var/opt/ker-log';
 const DATA = path.join(ROOT, 'logs');
 const CENTER = path.join(ROOT, 'center');
@@ -53,7 +53,9 @@ const WANT = [
     // lane change warning (mirror triangle): an EVENT, so it has to be asked for as a broadcast (1.0.0 fix; not seen yet)
     { id: 'de.bmw.dass.driverassistanceapplications.LateralCollisionAvoidance', tag: 'LCA',
         names: { requestWarningSteeringWheelExteriorMirror: 'all', lateralCollisionAvoidanceQualifiers: 'all' } },
-    { id: 'de.bmw.infotainment.fasus.FASuS', tag: 'FASuS', names: { statusDistanceSideProtectionLeft: 300, statusDistanceSideProtectionRight: 300,
+    // 1.1.0: FASuS whole (all: every notified name, at most one line a second for those not listed) - lane keeping /
+    // steering assist candidates (displayDrivingAssistentSystemsMode ...)
+    { id: 'de.bmw.infotainment.fasus.FASuS', tag: 'FASuS', all: 1000, names: { statusDistanceSideProtectionLeft: 300, statusDistanceSideProtectionRight: 300,
         statusPDCDistanceFront2: 300, statusPDCDistanceRear2: 300, statusPDCStatusFunction: 'all', statusCrossTrafficAlert: 'all',
         displayDriverAssistenceSystemLongitudinalGuidance: 500, statusFAS: 'all', statusNextSpeedLimitRecognition: 'all' } },
     { id: 'de.bmw.dass.ParkDistanceInformation', tag: 'PDC', names: { FrontDistanceNotificationPDC2: 300, RearDistanceNotificationPDC2: 300 } },
@@ -64,10 +66,13 @@ const WANT = [
     { id: 'de.bmw.chassis.VehicleStabilizationManagement', tag: 'VSM', names: { displayEPBOperation: 'all', StandStillFunction: 'all' } },
     // drive mode: statusFESVehicleDynamicSwitchHMI.actualValueModeDrivingExperience
     { id: 'de.bmw.infotainment.drivingexcitement.FES', tag: 'FES', names: { statusFESVehicleDynamicSwitchHMI: 'all', statusFESDriveDynamics: 'all',
-        statusFESDisplay: 'all', statusFESDriveStrategy: 'all', statusSwitchDriveDynamicSport2: 'all' } },
+        statusFESDisplay: 'all', statusFESDriveStrategy: 'all', statusSwitchDriveDynamicSport2: 'all',
+        // 1.1.0 cluster torque / power: actualValueTorqueCrankshaft (raw 2047 = 0 Nm, 0.5 Nm a step: Cluster Redline's notes)
+        statusActualValueTorque2: 200 } },
     { id: 'de.bmw.infotainment.vehicle.CDS', tag: 'CDS', names: { statusGearIndicator: 'all', statusHandBrake: 'all', statusEngineStatus: 'all',
         statusEngineTemperature: 5000, statusEngineSpeed2: 1000 } },
-    { id: 'de.bmw.infotainment.vehicle.CDS2', tag: 'CDS2', names: { statusIndicate: 'all', statusBeltContacts2: 'all' } },
+    { id: 'de.bmw.infotainment.vehicle.CDS2', tag: 'CDS2', names: { statusIndicate: 'all', statusBeltContacts2: 'all',
+        statusInjectionVolume: 500, statusLateralAccelerationMassCenter: 500, statusLongitudinalAccelerationMassCenter: 500 } },
     { id: 'de.bmw.infotainment.vehicle.Vehicle2', tag: 'Veh2', names: { statusStandstillFunctions: 'all', statusExteriorLightDynamic: 'all',
         statusLightStatus: 'all', statusDisplayedCCMessage: 'all' } },
     { id: 'de.bmw.chassis.SpeedAcceleration', tag: 'Speed', names: { vehicleSpeed: 1000 } },
@@ -78,7 +83,13 @@ const WANT = [
         displayForesight: 1000, displayColorLabel: 'all', displayDriverAssistanceLongitudinal: 1000 } },
     { id: 'de.bmw.infotainment.checkcontrol.CheckControlMaster', tag: 'CC', names: { basicList: 'all' } },
     { id: 'de.bmw.infotainment.KombiIF', tag: 'KombiIF', names: { statusActiveCCMessage: 'all', statusMenuCCMessage: 'all', statusRangeTankStatus: 10000,
-        statusDrivingStyleDisplay: 5000, statusECORange: 5000 } },
+        statusDrivingStyleDisplay: 5000, statusECORange: 5000, statusBordcomputerAverage: 5000 } },
+    // 1.1.0 economy candidates (instant km/L, trip average, coasting, recuperation)
+    { id: 'de.bmw.infotainment.resetlogic.ResetLogic', tag: 'Reset', names: { currentConsumption: 1000, averageConsumption: 5000, statusCoastingIgr: 'all' } },
+    { id: 'de.bmw.infotainment.drivingexcitement.Efficiencytainment', tag: 'Eff', names: { statusPowerRelativRecuperation: 500 } },
+    // 1.1.0 steering wheel angle (to see a steering assist's work) and the drive assist view (ACC state, car followed)
+    { id: 'de.bmw.chassis.SteeringAngle', tag: 'Steer', names: { ActualSteeringAngleDriver: 300 } },
+    { id: 'de.bmw.dass.AssistedDrivingViewFunctionInput', tag: 'ADV', names: { assistedDrivingViewFunctionInputIbVip: 500 } },
     { id: 'de.bmw.infrastructure.EnvironmentalInformation', tag: 'Env', names: { ExteriorTemperature: 10000 } },
     { id: 'de.bmw.body.DoorsWindowsRoofMirrors', tag: 'Doors', names: { CentralLockingSystemAndPanelStatus: 'all', CentralLockingSystemAndPanelStatus2: 'all' } },
     { id: 'de.bmw.body.drivinglight.LightswitchOperation', tag: 'LightSw', names: { foglightFront: 'all', foglightRear: 'all', mainLightswitchState: 'all',
@@ -87,13 +98,26 @@ const WANT = [
     { id: 'de.bmw.infotainment.vehicle.TPMS', tag: 'TPMS', names: { statusTyresStatus: 'all', statusTyreState: 'all' } },
     { id: 'de.bmw.powertrain.Powertrain', tag: 'PT', names: { dataDisplayGearboxSecure: 300 } },
     { id: 'de.bmw.infotainment.misc.MDrive', tag: 'MDrive', names: { dataDisplayGearbox: 'all' } },
-    { id: 'de.bmw.infrastructure.VehicleInformation', tag: 'VehInfo', names: { StatusReverseGear: 'all', statusGearboxDrive: 'all' } },
+    { id: 'de.bmw.infrastructure.VehicleInformation', tag: 'VehInfo', names: { StatusReverseGear: 'all', statusGearboxDrive: 'all', DataPowerTrain2: 1000 } },
     { id: 'de.bmw.environmentalmodel.SignRecognitionFrontCamera', tag: 'SignCam', names: { TrafficSignRecognitionFrontCamera: 1000 } },
-    { id: 'de.bmw.environmentalmodel.LaneBoundaries', tag: 'Lane', names: { LaneChange: 1000 } }
+    { id: 'de.bmw.environmentalmodel.LaneBoundaries', tag: 'Lane', all: 1000, names: { LaneChange: 1000 } }
 ];
+// 1.1.0: lane keeping / steering assist is not known on this car: every other catalog interface whose name looks like
+// it is recorded whole (at most one line a second a name). Listens only, as the rest.
+const ASSIST_RE = /Lateral|LaneKeep|LaneDeparture|LaneBoundar|SteeringAssist|HandsO(n|ff)|DrivingAssist|DriverAssist|Spurhalte/i;
+function discover() {
+    if (!db) return;
+    const I = db.interfaces || db, have = new Set(WANT.map((w) => w.id)), found = [];
+    Object.keys(I).forEach((id) => {
+        if (have.has(id) || !ASSIST_RE.test(id.split('.').pop())) return;
+        const tag = 'X.' + id.split('.').pop();
+        WANT.push({ id: id, tag: tag, all: 1000, names: {} }); found.push(tag);
+    });
+    note('assist candidates: ' + (found.length ? found.join(', ') : 'none'));
+}
 // the counts the app shows (status line "signals")
 const KEY_SIGNALS = { turn: /^Light\.Indicators$/, lca: /^LCA\./, autohold: /^VSM\.StandStillFunction$/, mode: /^FES\.statusFESVehicleDynamicSwitchHMI$/,
-    pdc: /^(PDC|FASuS\.statusPDC)/ };
+    pdc: /^(PDC|FASuS\.statusPDC)/, torque: /^FES\.statusActualValueTorque2$/, assist: /^(FASuS\.display|Lane\.|X\.)/ };
 
 /* ------------------------------------------------------------------ small helpers */
 function mkdirs(d) { try { fs.mkdirSync(d); } catch (e) { if (e.code === 'ENOENT') { mkdirs(path.dirname(d)); fs.mkdirSync(d); } else if (e.code !== 'EEXIST') throw e; } }
@@ -525,6 +549,9 @@ function start(w, tries) {
     const instances = entry.instances || (db.instanceIDs && db.instanceIDs[w.id]) || {};
     w.inst = w.inst || Object.keys(instances)[0] || '1';
     const has = (n) => (entry.fields && entry.fields[n] && entry.fields[n].notifier) || (entry.events && entry.events[n]);   // notified names only
+    if (w.all && !tries) {   // the interface whole: every notified name not listed, at most one line per w.all ms
+        Object.keys(entry.fields || {}).concat(Object.keys(entry.events || {})).forEach((n) => { if (has(n) && !(n in w.names)) w.names[n] = w.all; });
+    }
     const names = Object.keys(w.names).filter(has);
     if (!tries) {
         const missing = Object.keys(w.names).filter((n) => !has(n));
@@ -547,4 +574,4 @@ function start(w, tries) {
     };
     tryWay(0);
 }
-if (someip && db) WANT.forEach((w) => start(w, 0));
+if (someip && db) { discover(); WANT.forEach((w) => start(w, 0)); }

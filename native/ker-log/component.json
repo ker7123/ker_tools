@@ -1,9 +1,9 @@
 {
   "id": "ker-log",
   "kind": "tool",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "title": "KER Log (drive log + USB)",
-  "description": "Background service, the one tool for collecting data from the car (replaces Drive signal logger, Drive log -> USB and SOME/IP catalog -> USB; uninstall those). Listens only: subscribes to the signals the car already broadcasts, sets nothing. Records real changes (counters dropped) to /var/opt/ker-log/logs (30 MB at most) and the centre screen as JPEG every 10 s while moving (30 MB at most). With a USB stick plugged in, <stick>/ker-log/ mirrors them 60 s after start and every 10 min, with the ambient, cluster and AA map apps' logs. The KER Log app shows the state and has the buttons: copy now, full export (car information to ker-log/car-info) and remove the old tools' folders.",
+  "description": "Background service, the one tool for collecting data from the car (replaces Drive signal logger, Drive log -> USB and SOME/IP catalog -> USB; uninstall those). Listens only: subscribes to the signals the car already broadcasts, sets nothing. Records real changes (counters dropped) to /var/opt/ker-log/logs (30 MB at most) and the centre screen as JPEG every 10 s while moving (30 MB at most). With a USB stick plugged in, <stick>/ker-log/ mirrors them 60 s after start and every 10 min, with the ambient, cluster and AA map apps' logs. The KER Log app shows the state and has the buttons: copy now, full export (car information to ker-log/car-info) and remove the old tools' folders. 1.1.0: also engine torque (cluster torque/power), fuel injection, trip average and other economy candidates, steering angle, the drive assist view (ACC), FASuS and lane boundaries whole, and every other lane keeping / steering assist interface the car lists (one line a second at most).",
   "mguHmi": [
     "ID7"
   ],

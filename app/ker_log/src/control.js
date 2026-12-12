@@ -264,7 +264,7 @@ class KerLogControl extends EventEmitter {
             return ' ';
         }
         const g = this.status.signals || {};
-        return `깜빡이 ${g.turn || 0} · 측후방 ${g.lca || 0} · 오토홀드 ${g.autohold || 0} · 주행모드 ${g.mode || 0} · PDC ${g.pdc || 0}`;
+        return `깜빡이 ${g.turn || 0} · 측후방 ${g.lca || 0} · 오토홀드 ${g.autohold || 0} · 주행모드 ${g.mode || 0} · PDC ${g.pdc || 0} · 토크 ${g.torque || 0} · 보조 ${g.assist || 0}`;
     }
 
     usbText() {

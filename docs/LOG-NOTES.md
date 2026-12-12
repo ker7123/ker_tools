@@ -25,3 +25,22 @@ A new session (new file name) starts at boot and when the head unit wakes up aft
 ## Size of the 0.6.2 log (for comparison)
 40 MB of text for one 39-min drive: seat belt 21 MB, gearbox display 6 MB, stand-still 3 MB — all counter changes only.
 Plus about 250 bytes of speed object on every line. Centre screens 314 MB raw.
+
+## 1.1.0 (2026-12-12): 계기판용 신호 추가
+
+새로 기록하는 것 (모두 듣기만 함):
+- **토크**: FES `statusActualValueTorque2.actualValueTorqueCrankshaft` (Cluster Redline 메모: 원시값 2047 = 0 Nm, 0.5 Nm 단위) → 계기판 토크·마력(토크×RPM)
+- **연비 후보**: CDS2 `statusInjectionVolume`(분사량 → 순간 연비 계산 후보), KombiIF `statusBordcomputerAverage`(트립 평균), ResetLogic `currentConsumption`/`averageConsumption`/`statusCoastingIgr`, Efficiencytainment 회생, VehicleInformation `DataPowerTrain2`
+- **오일 온도**: 이미 기록 중인 CDS `statusEngineTemperature.temperatureEngineOilDrive` (계기판은 지금 냉각수 `temperatureEngineDrive`를 씀)
+- **가속도**: CDS2 가로·세로 가속도
+- **핸들 각도**: SteeringAngle `ActualSteeringAngleDriver` (조향 보조 개입 확인용)
+- **ACC**: AssistedDrivingViewFunctionInput `assistedDrivingViewFunctionInputIbVip` (상태, 따라가는 차, 거리)
+- **차선 유지·조향 보조**: 이 차에서 어디로 오는지 모름 → FASuS·LaneBoundaries 전체, 그리고 카탈로그에서 이름이 Lateral/LaneKeep/LaneDeparture/SteeringAssist/HandsOn·Off/DrivingAssist/DriverAssist인 인터페이스를 모두 통째로 기록(이름당 1초에 한 줄까지). 찾은 목록은 로그의 `assist candidates:` 줄
+- KER Log 앱 신호 줄에 `토크`, `보조`(차선·보조 후보 신호 수) 추가
+
+### 다음 주행 때 해 볼 것 (사이마다 비상등 한 번 = 구분 신호)
+1. 정차 중 RPM 올리기, 주행 중 한 번 강하게 가속 (토크·마력 확인)
+2. 에코 프로로 주행하다 가속 페달 떼기 (타력 주행·보너스 거리·순간 연비)
+3. ACC 켜고 앞차 따라가기 → 거리 단계 바꾸기 → 끄기
+4. 차선 유지 보조(조향 보조) 켜기 → 차선 가까이 가서 핸들이 개입하는지 → 끄기. 핸들 잡으라는 경고가 뜨면 그 시점도
+5. 계기판 KER Log 앱 화면에서 `토크`, `보조` 숫자가 0이 아닌지 확인

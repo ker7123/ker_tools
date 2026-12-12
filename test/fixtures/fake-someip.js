@@ -5,9 +5,11 @@ const SCRIPT = {
         { aliveSpeedVehicle: 3, speedVehicleCentreOfGravity: 640 }],
     'Belt.StatusBeltContactSeatOccupying': [1, 2, 3, 4, 5].map((i) => ({ cRCStatusBeltContactSeatOccupying: i * 7, aliveCounterStatusBeltContactSeatOccupying: i,
         statusBeltBuckleSwitchDR: i < 5 ? 'SCHALTER_GURTSCHLOSS_NICHT_GESTECKT' : 'SCHALTER_GURTSCHLOSS_GESTECKT' })),
+    'LaneKeepingAssistant.statusLaneKeeping': [{ state: 'AKTIV' }],
+    'Lane.LaneMarkings': [{ left: 1 }],
     'Light.Indicators': [{ statusIndicateDirection: 'BEIDE_BLINKER_AUS' }, { statusIndicateDirection: 'BLINKER_LINKS_EIN' }, { statusIndicateDirection: 'BEIDE_BLINKER_AUS' }]
 };
-const TAGS = { SpeedAcceleration: 'Speed', BeltContactSeatOccupancy: 'Belt', Light: 'Light', LateralCollisionAvoidance: 'LCA' };
+const TAGS = { SpeedAcceleration: 'Speed', BeltContactSeatOccupancy: 'Belt', Light: 'Light', LateralCollisionAvoidance: 'LCA', LaneBoundaries: 'Lane' };
 module.exports = {
     buildProxy(cfg) {
         const tag = TAGS[cfg.name] || cfg.name;
