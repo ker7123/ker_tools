@@ -8,7 +8,9 @@ Input: the stick's ker-log/ folder (logs/*.jsonl, center/scr-<UTC time>.jpg). Th
 (ker-drive-log/: *.jsonl, caps/*.raw.gz, center/*.raw.gz) works too: anything found under the folder is used.
 
 Output (in -o, default <folder>/analysis):
-  report.md     sessions, every signal (changes, distinct values), test segments split by hazard presses,
+  report.md     sessions, every signal (changes, distinct values), key moments (the car's own state changes:
+                drive mode, gear, Auto Hold, assist / ACC state, coasting, turn signals, stops), test segments
+                split at stops of 10 s or more (or at hazard presses, if any were used as separators),
                 turn signal rhythm, periodic signals (blink phase candidates), lane change warning events,
                 unknown / missing names, USB copies
   timeline.csv  every value change: session, t (s), wall clock, speed, signal, value
@@ -155,6 +157,65 @@ def hazard_marks(s):
         if not marks or t - marks[-1] > 4.0:
             marks.append(t)
     return marks
+
+
+STOP_KMH, STOP_MIN_S = 1.0, 10.0
+# state signals whose every change is a moment worth listing (a test shows up as its own signal, no separator needed)
+MOMENT_SIGS = [
+    ('drive mode', lambda n: n.startswith('FES.statusFESVehicleDynamicSwitchHMI') or n == 'FES.statusFESDriveDynamics'),
+    ('gear', lambda n: n in ('CDS.statusGearIndicator', 'VehInfo.StatusReverseGear', 'MDrive.dataDisplayGearbox')),
+    ('Auto Hold', lambda n: n in ('VSM.StandStillFunction', 'VSM.displayEPBOperation')),
+    ('assist state', lambda n: n in ('FASuS.statusFAS', 'FASuS.displayDriverAssistenceSystemLongitudinalGuidance')
+        or n.startswith('X.') and 'status' in n.lower()),
+    ('coasting', lambda n: n == 'Reset.statusCoastingIgr'),
+    ('lane change warning', lambda n: n.startswith('LCA.')),
+    ('PDC', lambda n: n in ('PDCFn.statusFunctionActivePDC', 'FASuS.statusPDCStatusFunction')),
+]
+
+
+def stops(s):
+    """(start, end) of each stop: speed at or under 1 km/h for 10 s or more (speed is logged only when it changes)."""
+    sp = [(e['ts'], speed_kmh(e.get('v'))) for e in s.events if e.get('k') == 'v' and e.get('s') == 'Speed.vehicleSpeed']
+    sp = [(t, v) for t, v in sp if v is not None]
+    end_all = s.events[-1]['ts'] if s.events else 0.0
+    out, start = [], None
+    for t, v in sp:
+        if v <= STOP_KMH and start is None:
+            start = t
+        elif v > STOP_KMH and start is not None:
+            if t - start >= STOP_MIN_S:
+                out.append((start, t))
+            start = None
+    if start is not None and end_all - start >= STOP_MIN_S:
+        out.append((start, end_all))
+    return out
+
+
+def key_moments(s):
+    """The car's own state changes in time order, with the speed at that moment: each test of the drive
+    (mode change, ACC on/off, lane keeping on/off, Auto Hold ...) shows up here by itself."""
+    out, spd, last = [], None, {}
+    for e in s.events:
+        if e.get('k') != 'v':
+            continue
+        n = e['s']
+        if n == 'Speed.vehicleSpeed':
+            spd = speed_kmh(e.get('v'))
+            continue
+        kind = next((k for k, f in MOMENT_SIGS if f(n)), None)
+        if not kind:
+            continue
+        v = vstr(e.get('v'), 60)
+        if last.get(n) == v:
+            continue
+        last[n] = v
+        out.append((e['ts'], kind, n, v, spd))
+    for ep in turn_rhythm(s):                 # one line per blink episode, not per flash
+        if ep['side'] != 'off':
+            out.append((ep['start'], 'turn signal', HAZARD_SIG, f"{ep['side']} {ep['end'] - ep['start']:.0f} s", None))
+    for a, b in stops(s):
+        out.append((a, 'stop', 'Speed.vehicleSpeed', f'stopped {b - a:.0f} s', 0))
+    return sorted(out, key=lambda x: x[0])
 
 
 def segments(s, marks):
@@ -363,8 +424,24 @@ def report(sessions, bad, pics, args):
             more = f' (+{len(r["values"]) - 6} more)' if len(r['values']) > 6 else ''
             L.append(f'| {name} | {r["n"]} | {r["first"]:.1f} | {r["last"]:.1f} | {vals}{more} |')
 
+        km = key_moments(s)
+        L += ['', f'### Key moments ({len(km)})', '',
+              'The car\'s own state changes; match them with the test order of the drive (no separator needed).', '']
+        if km:
+            L += ['| t s | clock | moment | signal | value | km/h |', '|---|---|---|---|---|---|']
+            for t, kind, n, v, sp in km[:400]:
+                wall = s.wall(t).strftime('%H:%M:%S') if s.wall0 else ''
+                L.append(f'| {t:.1f} | {wall} | {kind} | {n} | `{v}` | {"" if sp is None else round(sp)} |')
+        else:
+            L.append('- none')
+
         marks = hazard_marks(s)
-        L += ['', f'### Test segments (split at {len(marks)} hazard presses)', '']
+        if marks:
+            how = f'{len(marks)} hazard presses'
+        else:
+            marks = [b for a, b in stops(s)]      # a new test starts when the car moves off again
+            how = f'{len(marks)} stops of {STOP_MIN_S:.0f} s or more (no hazard presses)'
+        L += ['', f'### Test segments (split at {how})', '']
         for i, a, b, ch in segments(s, marks):
             top = ', '.join(f'{k} ×{c}' for k, c in ch.most_common(10)) or 'nothing changed'
             wall = f' ({s.wall(a).strftime("%H:%M:%S")})' if s.wall0 else ''

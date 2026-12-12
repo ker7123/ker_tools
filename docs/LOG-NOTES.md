@@ -38,7 +38,12 @@ Plus about 250 bytes of speed object on every line. Centre screens 314 MB raw.
 - **차선 유지·조향 보조**: 이 차에서 어디로 오는지 모름 → FASuS·LaneBoundaries 전체, 그리고 카탈로그에서 이름이 Lateral/LaneKeep/LaneDeparture/SteeringAssist/HandsOn·Off/DrivingAssist/DriverAssist인 인터페이스를 모두 통째로 기록(이름당 1초에 한 줄까지). 찾은 목록은 로그의 `assist candidates:` 줄
 - KER Log 앱 신호 줄에 `토크`, `보조`(차선·보조 후보 신호 수) 추가
 
-### 다음 주행 때 해 볼 것 (사이마다 비상등 한 번 = 구분 신호)
+### 다음 주행 때 해 볼 것 (구분 신호 필요 없음)
+
+비상등으로 시험을 나눌 필요가 없어요. 분석 스크립트(`analyze.py`)가 차가 보내는 상태 변화(주행모드, 기어, 오토홀드,
+ACC·차선 보조 상태, 타력 주행, 깜빡이, 정차)를 시간순 **Key moments** 표로 뽑고, 10초 이상 정차한 지점에서 구간을 자동으로 나눠요.
+순서를 대충 지키기만 하면 되고, 깜빡 잊고 빼먹거나 순서가 바뀌어도 괜찮아요. 비상등을 켜도 예전처럼 구분 신호로 읽어요(선택).
+
 1. 정차 중 RPM 올리기, 주행 중 한 번 강하게 가속 (토크·마력 확인)
 2. 에코 프로로 주행하다 가속 페달 떼기 (타력 주행·보너스 거리·순간 연비)
 3. ACC 켜고 앞차 따라가기 → 거리 단계 바꾸기 → 끄기
