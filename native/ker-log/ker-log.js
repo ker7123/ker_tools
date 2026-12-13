@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// ker-log 1.1.0: one service for everything we collect from the car, and the only thing that writes to the USB stick.
+// ker-log 1.4.0: one service for everything we collect from the car, and the only thing that writes to the USB stick.
 // Replaces ker-drive-logger (0.6.2), "Drive log -> USB" (ker_drive_log_usb) and "SOME/IP catalog -> USB" (ker-someip-export).
 //
 //  - Drive signals: listens only (subscribes to notifications the car already broadcasts; no method is called,
@@ -8,7 +8,8 @@
 //  - Centre screen: every 10 s while the car moves, kept when the picture changed, as JPEG (30 MB at most).
 //  - USB: <stick>/ker-log/ mirrors the car's logs and screens (60 s after start or wake-up, every 10 min, and on the
 //    app's button), plus the ambient / cluster / AA map apps' logs. Files the car has dropped are dropped on the stick
-//    too, so the folder never grows past the limits above.
+//    too, so the folder never grows past the limits above. 1.4.0: logs stay on the stick when the car drops them
+//    (100 MB at most there), so a drive is never lost between two copies.
 //  - "Full export" (button): the car information for development (SOME/IP catalog, HMI file list, stock ACC
 //    graphics, camera check, journals) to <stick>/ker-log/car-info/.
 //  - "Remove old folders" (button): deletes <stick>/ker-drive-log and <stick>/mgu-export, the old tools' folders.
@@ -19,7 +20,7 @@ const path = require('path');
 const cp = require('child_process');
 const zlib = require('zlib');
 
-const VERSION = '1.3.0';
+const VERSION = '1.4.0';
 const ROOT = process.env.KER_LOG_ROOT || '/var/opt/ker-log';
 const DATA = path.join(ROOT, 'logs');
 const CENTER = path.join(ROOT, 'center');
@@ -38,6 +39,7 @@ const JPEG_QUALITY = 75;
 const FREE_MIN_KB = 300 * 1024;
 const USB_FIRST_MS = +process.env.KER_LOG_USB_FIRST || 60000;
 const USB_EVERY_MS = 600000;
+const USB_LOG_MAX = 100 * 1024 * 1024;   // 1.4.0: logs kept on the stick (oldest dropped first)
 const WAKE_GAP_MS = 120000;     // the head unit slept: a new session (new file names) starts
 const RETRY_MS = 60000;
 const SUMMARY_MS = 60000;
@@ -49,7 +51,7 @@ const OLD_DIRS = ['ker-drive-log', 'mgu-export'];
 const WANT = [
     // turn signals: Indicators.statusIndicateDirection (BLINKER_LINKS_EIN / BLINKER_RECHTS_EIN / BEIDE_BLINKER_EIN / BEIDE_BLINKER_AUS)
     { id: 'de.bmw.body.Light', tag: 'Light', names: { Indicators: 'all', IndicatorSteeringColumn: 'all', StatusFunctionsIndicators: 'all',
-        StatusFunctionsIndicators2: 'all', LowBeam: 'all', statusOperationLightExterior: 'all' } },
+        StatusFunctionsIndicators2: 'all', LowBeam: 5000, statusOperationLightExterior: 'all' } },   // 1.4.0 LowBeam: its light sensor value changes all the time
     // lane change warning (mirror triangle): an EVENT, so it has to be asked for as a broadcast (1.0.0 fix; not seen yet)
     { id: 'de.bmw.dass.driverassistanceapplications.LateralCollisionAvoidance', tag: 'LCA',
         names: { requestWarningSteeringWheelExteriorMirror: 'all', lateralCollisionAvoidanceQualifiers: 'all' } },
@@ -68,7 +70,7 @@ const WANT = [
     { id: 'de.bmw.infotainment.drivingexcitement.FES', tag: 'FES', names: { statusFESVehicleDynamicSwitchHMI: 'all', statusFESDriveDynamics: 'all',
         statusFESDisplay: 'all', statusFESDriveStrategy: 'all', statusSwitchDriveDynamicSport2: 'all',
         // 1.1.0 cluster torque / power: actualValueTorqueCrankshaft (raw 2047 = 0 Nm, 0.5 Nm a step: Cluster Redline's notes)
-        statusActualValueTorque2: 200 } },
+        statusActualValueTorque2: 500 } },
     { id: 'de.bmw.infotainment.vehicle.CDS', tag: 'CDS', names: { statusGearIndicator: 'all', statusHandBrake: 'all', statusEngineStatus: 'all',
         statusEngineTemperature: 5000, statusEngineSpeed2: 1000 } },
     { id: 'de.bmw.infotainment.vehicle.CDS2', tag: 'CDS2', names: { statusIndicate: 'all', statusBeltContacts2: 'all',
@@ -100,7 +102,7 @@ const WANT = [
     { id: 'de.bmw.infotainment.misc.MDrive', tag: 'MDrive', names: { dataDisplayGearbox: 'all' } },
     { id: 'de.bmw.infrastructure.VehicleInformation', tag: 'VehInfo', names: { StatusReverseGear: 'all', statusGearboxDrive: 'all', DataPowerTrain2: 1000 } },
     { id: 'de.bmw.environmentalmodel.SignRecognitionFrontCamera', tag: 'SignCam', names: { TrafficSignRecognitionFrontCamera: 1000 } },
-    { id: 'de.bmw.environmentalmodel.LaneBoundaries', tag: 'Lane', all: 1000, names: { LaneChange: 1000 } },
+    { id: 'de.bmw.environmentalmodel.LaneBoundaries', tag: 'Lane', all: 5000, names: { LaneChange: 'all' } },   // 1.4.0: boundaries 12 KB a line, one every 5 s
     // 1.2.0 camera path for an ID6.5 turn view: Turn View's request (ICAM2Proxy) got no answer on this car, so watch which
     // camera / video service wakes up while the stock camera is shown (reverse, camera button, PDC at low speed).
     // Every notified name and the service availability; listens only, asks nothing of the camera.
@@ -121,6 +123,11 @@ const WANT = [
 const ASSIST_RE = /Lateral|LaneKeep|LaneDeparture|LaneBoundar|SteeringAssist|HandsO(n|ff)|DrivingAssist|DriverAssist|Spurhalte/i;
 // 1.3.0 surround view ("Tesla view") candidates: object lists from the cameras / radars (position, type, lane of the cars
 // around), e.g. KeepDistanceObjectsLegacy. Recorded whole, one line a second a name (object lists are big and change fast).
+// 1.4.0: the front camera list works (2026-12-13 drive: position, class, lane share of each car). Its error and
+// probability side lists (StandardDeviation, Probability, Movement) took 3/4 of the log and filled the 30 MB in 6 minutes,
+// so they are left out; the rest is written once every 2 s, with only the filled object slots and rounded numbers.
+const OBJECT_SKIP = /StandardDeviation|Probability|^ObjectMovement$/;
+const OBJECT_EVERY_MS = 2000;
 const OBJECT_RE = /Object|TrafficParticipant|RoadUser|Surrounding|EnvironmentModel|Fusion/i;
 const OBJECT_NS = /^de\.bmw\.(dass|environmentalmodel|infotainment\.fasus)\./;
 function discover() {
@@ -134,7 +141,7 @@ function discover() {
             WANT.push({ id: id, tag: tag, all: 1000, names: {} }); found.push(tag); have.add(id);
         } else if (OBJECT_NS.test(id) && OBJECT_RE.test(short)) {
             const tag = 'Obj.' + short;
-            WANT.push({ id: id, tag: tag, all: 1000, avail: true, names: {} }); objs.push(tag); have.add(id);
+            WANT.push({ id: id, tag: tag, all: OBJECT_EVERY_MS, skip: OBJECT_SKIP, avail: true, names: {} }); objs.push(tag); have.add(id);
         }
     });
     note('assist candidates: ' + (found.length ? found.join(', ') : 'none'));
@@ -183,7 +190,9 @@ mkdirs(DATA); mkdirs(CENTER);
 let session = null, sessionT0 = 0, file = null, fileSize = 0, part = 0, buf = [];
 function newFile() {
     part++;
-    file = path.join(DATA, 'drive-' + session + (part > 1 ? '-' + part : '') + '.jsonl');
+    // 1.4.0: parts numbered -01, -02 ... so names sort in time order (before, "-10" sorted before "-2" and the first file
+    // last, so the size limit dropped the wrong parts)
+    file = path.join(DATA, 'drive-' + session + '-' + (part < 10 ? '0' : '') + part + '.jsonl');
     fileSize = 0;
     prune(DATA, /^drive-.*\.jsonl$/, LOG_TOTAL, file);
 }
@@ -226,10 +235,23 @@ process.on('uncaughtException', (e) => { note('uncaught: ' + (e && e.stack || e)
 /* ------------------------------------------------------------------ values */
 // CRC / alive counter / checksum fields change on every message; they carry nothing for us and made 3/4 of the 0.6.2 log.
 const COUNTER = /^(crc|aliv|chl)/i;
-function plain(v) {
+// 1.4.0: header fields of the environment model lists that change on every message (top level only)
+const HEADER = /^(counter|timestamp|dataID|length)$/;
+function plain(v, depth) {
+    depth = depth || 0;
     if (Buffer.isBuffer(v)) return v.toString('hex');
-    if (Array.isArray(v)) return v.map(plain);
-    if (v && typeof v === 'object') { const o = {}; Object.keys(v).forEach((k) => { if (!COUNTER.test(k)) o[k] = plain(v[k]); }); return o; }
+    if (Array.isArray(v)) return v.map((x) => plain(x, depth + 1));
+    if (v && typeof v === 'object') {
+        const o = {}, n = typeof v.numberOfObjects === 'number' ? v.numberOfObjects : -1;
+        Object.keys(v).forEach((k) => {
+            if (COUNTER.test(k) || (depth === 0 && HEADER.test(k))) return;
+            let x = v[k];
+            if (n >= 0 && Array.isArray(x) && x.length > n) x = x.slice(0, n);   // empty object slots
+            o[k] = plain(x, depth + 1);
+        });
+        return o;
+    }
+    if (typeof v === 'number' && !Number.isInteger(v)) return Math.round(v * 100) / 100;   // camera floats: cm is plenty
     return v;
 }
 function speedOf(v) {   // the vehicle speed as a plain number (the counter used to be taken for it)
@@ -267,7 +289,7 @@ function logged(re) { let n = 0; Object.keys(stats).forEach((k) => { if (re.test
 
 /* ------------------------------------------------------------------ centre screen (JPEG) */
 // For the Naver speed limit / camera sign samples and the map position. winston-grabber writes raw RGBA;
-// jpeg.js turns it into a JPEG in a child process (nice 19), so the signal recording never waits.
+// jpeg.js turns it into a JPEG in a child process (lowest priority), so the signal recording never waits.
 let centerBusy = false, centerSig = null, centerCount = 0, centerLastAt = 0, centerNote = '';
 function moving() { return ctx.spd === null ? true : ctx.spd > 0; }   // speed unknown: take it (repeats are dropped)
 function sigOf(b) { let h = 0; for (let i = 0; i < b.length; i += 997) h = (h * 31 + b[i]) | 0; return h + ':' + b.length; }
@@ -288,7 +310,8 @@ function centerShot() {
         if (sig === centerSig) return done('');
         centerSig = sig;
         const name = 'scr-' + stamp(new Date()) + '.jpg';
-        cp.execFile('nice', ['-n', '19', process.execPath, path.join(__dirname, 'jpeg.js'), tmp, String(d[0]), String(d[1]), path.join(CENTER, name), String(JPEG_QUALITY)],
+        // 1.4.0: the car has no 'nice' program (1.3.0: "spawn nice ENOENT", no screen saved); node runs it, lowered after start
+        const child = cp.execFile(process.execPath, [path.join(__dirname, 'jpeg.js'), tmp, String(d[0]), String(d[1]), path.join(CENTER, name), String(JPEG_QUALITY)],
             { timeout: 60000 }, (e2, so) => {
                 if (e2) { note('jpeg failed: ' + String(e2.message).slice(0, 200)); return done('jpeg failed'); }
                 centerCount++; centerLastAt = Date.now();
@@ -296,6 +319,7 @@ function centerShot() {
                 prune(CENTER, /^scr-.*\.jpg$/, CENTER_TOTAL);
                 done('');
             });
+        try { require('os').setPriority(child.pid, 19); } catch (e) {}
     });
 }
 // leftovers of an interrupted encode
@@ -330,14 +354,14 @@ function withStick(st, job) {
         if (remounted) { try { cp.execFileSync('sync'); } catch (e) {} try { cp.execFileSync('mount', ['-o', 'remount,ro', st.mp], { stdio: 'pipe', timeout: 15000 }); } catch (e) {} }
     }
 }
-// copies what differs (by size), removes on the stick what the car no longer has; returns { n, total, ok, removed }
-function mirror(srcDir, dstDir, re) {
+// copies what differs (by size), removes on the stick what the car no longer has (unless keep); returns { n, total, ok, removed }
+function mirror(srcDir, dstDir, re, keep) {
     const src = dirFiles(srcDir, re), have = {};
     mkdirs(dstDir);
     dirFiles(dstDir, re).forEach((f) => { have[f.name] = f.size; });
     let n = 0, removed = 0;
     src.forEach((f) => { if (have[f.name] !== f.size) { writeFile(path.join(dstDir, f.name), fs.readFileSync(path.join(srcDir, f.name))); n++; } });
-    Object.keys(have).forEach((name) => { if (!src.some((f) => f.name === name)) { try { fs.unlinkSync(path.join(dstDir, name)); removed++; } catch (e) {} } });
+    if (!keep) Object.keys(have).forEach((name) => { if (!src.some((f) => f.name === name)) { try { fs.unlinkSync(path.join(dstDir, name)); removed++; } catch (e) {} } });
     let ok = 0; src.forEach((f) => { try { if (fs.statSync(path.join(dstDir, f.name)).size === f.size) ok++; } catch (e) {} });
     return { n: n, total: src.length, ok: ok, removed: removed };
 }
@@ -375,7 +399,8 @@ function usbCopy(why) {
     try {
         const r = withStick(st, (mp) => {
             const base = path.join(mp, USB_DIR);
-            const a = mirror(DATA, path.join(base, 'logs'), /^drive-.*\.jsonl$/);
+            const a = mirror(DATA, path.join(base, 'logs'), /^drive-.*\.jsonl$/, true);
+            prune(path.join(base, 'logs'), /^drive-.*\.jsonl$/, USB_LOG_MAX);
             const b = mirror(CENTER, path.join(base, 'center'), /^scr-.*\.jpg$/);
             const c = copyApps(base);
             writeFile(path.join(base, 'status.txt'), Buffer.from(statusText(), 'utf8'));
@@ -481,7 +506,7 @@ function statusObj() {
         services: { up: up.length, total: tags.length, down: tags.filter((t) => svc[t] !== 'up') },
         logs: sum(dirFiles(DATA, /^drive-.*\.jsonl$/)), center: sum(dirFiles(CENTER, /^scr-.*\.jpg$/)),
         centerAgoSec: centerLastAt ? Math.round((Date.now() - centerLastAt) / 1000) : null, centerNote: centerNote,
-        limitsMB: { logs: LOG_TOTAL >> 20, center: CENTER_TOTAL >> 20 }, signals: signals, usb: usb, busy: busy,
+        limitsMB: { logs: LOG_TOTAL >> 20, center: CENTER_TOTAL >> 20, usbLogs: USB_LOG_MAX >> 20 }, signals: signals, usb: usb, busy: busy,
         last: last ? Object.assign({ agoSec: Math.round((Date.now() - last.at) / 1000) }, last) : null };
 }
 (function startControl() {
@@ -575,7 +600,7 @@ function start(w, tries) {
     w.inst = w.inst || Object.keys(instances)[0] || '1';
     const has = (n) => (entry.fields && entry.fields[n] && entry.fields[n].notifier) || (entry.events && entry.events[n]);   // notified names only
     if (w.all && !tries) {   // the interface whole: every notified name not listed, at most one line per w.all ms
-        Object.keys(entry.fields || {}).concat(Object.keys(entry.events || {})).forEach((n) => { if (has(n) && !(n in w.names)) w.names[n] = w.all; });
+        Object.keys(entry.fields || {}).concat(Object.keys(entry.events || {})).forEach((n) => { if (has(n) && !(n in w.names) && !(w.skip && w.skip.test(n))) w.names[n] = w.all; });
     }
     const names = Object.keys(w.names).filter(has);
     if (!tries) {

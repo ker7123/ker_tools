@@ -9,6 +9,12 @@ const SCRIPT = {
     'Lane.LaneMarkings': [{ left: 1 }],
     'DasVideo.dasVideoState': [{ state: 'IDLE' }, { state: 'STREAMING' }],
     'KeepDistanceObjectsLegacy.objects': [[{ id: 1, x: 30.5, y: -3.4, type: 'CAR' }]],
+    // 1.4.0: header fields dropped, only numberOfObjects slots kept, floats rounded
+    'ObjectRecognitionFrontCamera.ObjectPosition': [{ length: 1107, counter: 1, timestamp: 11, dataID: 7, numberOfObjects: 1,
+        objectPositionInfo: [{ positionX: 30.151412963867188, positionY: 3.8510003089904785 }, { positionX: 0, positionY: 0 }, { positionX: 0, positionY: 0 }] },
+        { length: 1107, counter: 2, timestamp: 12, dataID: 7, numberOfObjects: 1,
+        objectPositionInfo: [{ positionX: 30.151412963867188, positionY: 3.8510003089904785 }, { positionX: 0, positionY: 0 }, { positionX: 0, positionY: 0 }] }],
+    'ObjectRecognitionFrontCamera.ObjectPositionStandardDeviation': [{ numberOfObjects: 1, objectPositionStdDev: [{ standardDeviationPositionX: 0.66 }] }],
     'Light.Indicators': [{ statusIndicateDirection: 'BEIDE_BLINKER_AUS' }, { statusIndicateDirection: 'BLINKER_LINKS_EIN' }, { statusIndicateDirection: 'BEIDE_BLINKER_AUS' }]
 };
 const TAGS = { SpeedAcceleration: 'Speed', BeltContactSeatOccupancy: 'Belt', Light: 'Light', LateralCollisionAvoidance: 'LCA', LaneBoundaries: 'Lane' };

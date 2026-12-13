@@ -72,3 +72,32 @@ VideoDisplayStatus, VideoBuffer (서비스가 뜨고 사라지는 것 + 알림 �
 
 주행 때 할 것: 따로 없어요. 앞차가 있는 길, 옆 차선에 차가 많은 길(시내·고속)을 몇 분씩 달리면 충분해요.
 분석: report.md 신호 표에서 `Obj.` 줄의 값에 여러 물체의 위치·차선이 바뀌며 들어오는지 봐요.
+
+## 2026-12-12·13 주행 분석 (ker-drive-logger 0.6.2 + ker-log 1.3.0 + ker-ambient 로그)
+
+### 깜빡이 (`Light.Indicators`, 확정)
+- `statusIndicateDirection`: `BLINKER_LINKS_EIN` / `BLINKER_RECHTS_EIN` / `BEIDE_BLINKER_EIN`(비상등) / `BEIDE_BLINKER_AUS`
+- `statusIndicateDirectionStop`: 켜는 순간 `NEUEN_BLINKTAKT_STARTEN`(새 박자 시작) → **약 0.64초 뒤**(59회 중앙값, 0.6~0.73) `SYNCHRONISATION` → 끌 때 `BLINKTAKT_LAEUFT_WEITER`.
+  깜빡임마다 오는 값은 없음. 앱은 `NEUEN_BLINKTAKT_STARTEN` 시각에 박자를 시작하고 `SYNCHRONISATION`에서 한 번 맞추면 됨. 한 주기 ≈ 0.64초(분당 약 94회)
+- `statusIndicateDirectionType`: `PERM_TURNIND` = 끝까지 젖혀서 계속, `NO_PERM_TURNIND` = 살짝 눌러 3번(컴포트). 컴포트 3번은 켜짐→꺼짐 1.5~1.6초
+- `frequencyIndicateDirection`: `NORMAL_MINUS_BLINKTAKT`, `DOPPEL_MINUS_BLINK_MINUS_IMPULS`(문 잠금·열림 확인 깜빡임, 비상등 값으로 옴), `NICHT_BLINKEN`
+- 레버 `Light.IndicatorSteeringColumn.operationColumnStalks`: 1 = 오른쪽 살짝, 2 = 오른쪽 끝까지, 4 = 왼쪽 살짝, 8 = 왼쪽 끝까지(추정), 0 = 놓음
+
+### 측후방 (차선변경 경고)
+- SOME/IP `LateralCollisionAvoidance`는 0.6.2·1.3.0 모두 끝까지 **서비스가 뜨지 않음** → 0건. 이 차에서는 이 길로 못 받는 것으로 봄
+- **BDC D347 읽기(ker-ambient)는 동작**: `왼쪽/오른쪽` 값. 0 = 없음, **1 = 사각지대 차량(1단계)**, **2 = 그쪽 깜빡이까지(2단계)** — 2는 왼쪽 깜빡이 중 왼쪽 경고에서 1회 확인(2026-12-13 22:14 KST). 13일 주행 중 경고 13회
+
+### 오토홀드·기어·기타 (확정)
+- `VSM.StandStillFunction.statusAutoH`: `AUTOH_NICHT_AKTIVIERT` / `AUTOH_AKTIVIERT_UND_HAELT_FAHRZEUG_NICHT` / `AUTOH_AKTIVIERT_UND_HAELT_FAHRZEUG`
+- `PT.dataDisplayGearboxSecure`: `dummy4` = P / R / N / D, `dummy1` = 단수(`_1_P_GANG` …, M 모드일 때), `dummy2` = `M_MINUS_PROGRAMM` / `S_MINUS_PROGRAMM`
+- 후방 교차 경고 `FASuS.statusCrossTrafficAlert`: `displayWarningGraphicCTA` 2 + `warningAcousticCTA` 2 한 번 나옴
+
+### 전방 카메라 물체 목록 (테슬라뷰 후보, 확정)
+`de.bmw.environmentalmodel.ObjectRecognitionFrontCamera`가 주행 중 1초 안팎으로 옴:
+`ObjectRecognition`(차·트럭·보행자 수, 종류, 같은 방향·차선 유지 여부), `ObjectPosition`(뒤 가운데 기준 X 앞쪽 m, Y 왼쪽 m),
+`ObjectSensorSpecificFrontCamera`(내 차선·왼쪽·오른쪽 차선 비율 %). `Lane.LaneChange`는 `DRIVING_LANE_CHANGE_RIGHT`처럼 차선 변경을 알려 줌.
+**앞쪽 카메라뿐** — 옆·뒤 레이더 목록(KeepDistanceObjectsLegacy 등)은 뜨지 않음.
+
+### 엠비언트 명령 속도 (ker-ambient 로그)
+조명 명령 1,145회: 중앙값 205ms, 90% 482ms, 최대 1.1초, 실패 3회(3초 시간 초과). 깜빡이 한 번(켜기+끄기)에 0.4~1초 걸려서
+0.64초 주기를 명령마다 따라가기는 빠듯함.

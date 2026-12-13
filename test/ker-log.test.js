@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Offline test of ker-log 1.3.0 and the KER Log app's control client, on a POSIX box:
+// Offline test of ker-log 1.4.0 and the KER Log app's control client, on a POSIX box:
 // fake SOME/IP (fixtures/fake-someip.js), fake grabber, a fake "USB stick" folder, a fake /var/opt.
 //
 //   node test/ker-log.test.js
@@ -73,6 +73,12 @@ const logLines = () => fs.readdirSync(path.join(T, 'car', 'logs')).map((n) => fs
     assert.ok(L.some((l) => l.k === 'n' && /object candidates: Obj\.KeepDistanceObjectsLegacy/.test(l.v)), 'object list found');
     assert.ok(L.some((l) => l.s === 'Obj.KeepDistanceObjectsLegacy.objects'), 'object list recorded');
     assert.ok(L.some((l) => l.s === 'Cam.DasVideo.dasVideoState'), 'camera service: notified value recorded');
+    // 1.4.0: front camera object list trimmed, side lists left out, file parts numbered -01
+    const op = L.filter((l) => l.s === 'Obj.ObjectRecognitionFrontCamera.ObjectPosition');
+    assert.strictEqual(op.length, 1, 'header counter / timestamp alone is no change');
+    assert.deepStrictEqual(op[0].v, { numberOfObjects: 1, objectPositionInfo: [{ positionX: 30.15, positionY: 3.85 }] }, 'only filled slots, rounded');
+    assert.ok(!L.some((l) => /StandardDeviation|Probability|ObjectMovement$/.test(l.s || '')), 'side lists not recorded');
+    assert.ok(fs.readdirSync(path.join(T, 'car', 'logs')).every((n) => /-\d\d\.jsonl$/.test(n)), 'parts numbered -01');
     assert.ok(L.some((l) => l.k === 'avail' && l.s === 'Cam.ICAM2'), 'camera service without notified names: availability recorded');
 
     // centre screen JPEGs
@@ -97,12 +103,15 @@ const logLines = () => fs.readdirSync(path.join(T, 'car', 'logs')).map((n) => fs
     assert.ok(fs.readdirSync(path.join(base, 'center')).length >= 2);
     assert.strictEqual(fs.readFileSync(path.join(base, 'apps/ambient/ambient.log'), 'utf8'), 'ambient log\n');
     assert.ok(fs.existsSync(path.join(base, 'apps/cluster/status.txt')));
-    assert.ok(/ker-log 1\.3\.0/.test(fs.readFileSync(path.join(base, 'status.txt'), 'utf8')));
+    assert.ok(/ker-log 1\.4\.0/.test(fs.readFileSync(path.join(base, 'status.txt'), 'utf8')));
 
+    // 1.4.0: a log the car has dropped stays on the stick
+    fs.writeFileSync(path.join(base, 'logs', 'drive-19990101-000000-01.jsonl'), '{}\n');
     // mirror: a screen the car no longer has disappears from the stick too
     fs.writeFileSync(path.join(base, 'center', 'scr-19990101-000000.jpg'), 'stale');
     c.copy();
     await until(() => !c.busy() && c.status.last.agoSec === 0 && !fs.existsSync(path.join(base, 'center', 'scr-19990101-000000.jpg')), 10000, 'stale removed');
+    assert.ok(fs.existsSync(path.join(base, 'logs', 'drive-19990101-000000-01.jsonl')), 'old log kept on the stick');
 
     // remove old folders: first press only arms
     c.cleanOld();
