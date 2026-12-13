@@ -2,10 +2,10 @@
 // Based on ker_log/src/app.js (from carplay_map_toggle), Copyright (C) 2026 Isaak
 /**
  * ker_log - "KER Log": one iDrive 7 (ID7) page for the ker-log service: what it records,
- * whether a USB stick is found, and three buttons - copy to USB now, full export (car
+ * whether a USB stick is found, and four buttons - copy to USB now, centre screen on/off, full export (car
  * information) and remove the old tools' folders from the stick (second press confirms).
  *
- * One LT_State_Wide page: a title, five status lines and three buttons. The app connects
+ * One LT_State_Wide page: a title, five status lines and four buttons. The app connects
  * ker-log's control socket while its page is visible. Rows change TEXT and ENABLED state
  * only, never visibility (ID7 caveat).
  */
@@ -19,7 +19,7 @@ const logger = logging.getSDKLogger();
 
 const STATE_NAME = 'ST_OnlineApps_KerLog';
 const LINES = ['klRecord', 'klScreens', 'klSignals', 'klUsb', 'klLast'];
-const BUTTONS = ['klCopy', 'klFull', 'klClean'];
+const BUTTONS = ['klCopy', 'klFull', 'klClean', 'klScreen'];
 const PRESS_DEDUPE_MS = 400;
 
 /* RHMI event values arrive as booleans, or as 1/0 on some HMIs. */
@@ -107,6 +107,7 @@ class KerLogApp extends OnlineApp {
         this._bind('klCopy', () => this._control.copy());
         this._bind('klFull', () => this._control.full());
         this._bind('klClean', () => this._control.cleanOld());
+        this._bind('klScreen', () => this._control.centerToggle());
         // Presses also arrive as the application's raw 'userEvent'; both paths
         // land in _press, which drops a press delivered twice to one.
         rhmi.on('userEvent', (ev) => {
@@ -263,10 +264,12 @@ class KerLogApp extends OnlineApp {
         this._write('klCopy', c.copyText());
         this._write('klFull', c.fullText());
         this._write('klClean', c.cleanText());
+        this._write('klScreen', c.screenButtonText());
         /* Never hide the buttons (ID7 caveat); disable them while a job cannot start. */
         this._setEnabled('klCopy', c.canRun());
         this._setEnabled('klFull', c.canRun());
         this._setEnabled('klClean', c.canRun() && c.hasOld());
+        this._setEnabled('klScreen', c.connected());
     }
 
     /* ---- shutdown ---- */

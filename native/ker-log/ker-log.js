@@ -6,6 +6,7 @@
 //    nothing on the car is set). One JSON line per real change to /var/opt/ker-log/logs (30 MB at most).
 //    CRC / alive counter fields are dropped, so a signal whose only change is its counter is not written again.
 //  - Centre screen: every 10 s while the car moves, kept when the picture changed, as JPEG (30 MB at most).
+//    1.4.1: off by default; the app's button turns it on or off (kept in /var/opt/ker-log/settings.json).
 //  - USB: <stick>/ker-log/ mirrors the car's logs and screens (60 s after start or wake-up, every 10 min, and on the
 //    app's button), plus the ambient / cluster / AA map apps' logs. Files the car has dropped are dropped on the stick
 //    too, so the folder never grows past the limits above. 1.4.0: logs stay on the stick when the car drops them
@@ -20,7 +21,7 @@ const path = require('path');
 const cp = require('child_process');
 const zlib = require('zlib');
 
-const VERSION = '1.4.0';
+const VERSION = '1.4.1';
 const ROOT = process.env.KER_LOG_ROOT || '/var/opt/ker-log';
 const DATA = path.join(ROOT, 'logs');
 const CENTER = path.join(ROOT, 'center');
@@ -36,6 +37,14 @@ const CENTER_TOTAL = 30 * 1024 * 1024;
 const CENTER_EVERY_MS = +process.env.KER_LOG_CENTER_EVERY || 10000;
 const CENTER_FIRST_MS = +process.env.KER_LOG_CENTER_FIRST || 30000;
 const JPEG_QUALITY = 75;
+const SETTINGS = path.join(ROOT, 'settings.json');
+// 1.4.1: centre screen capture is off unless turned on in the app (KER_LOG_CENTER_ON=1 for tests)
+let centerOn = process.env.KER_LOG_CENTER_ON === '1';
+try { const st = JSON.parse(fs.readFileSync(SETTINGS, 'utf8')); if (typeof st.centerOn === 'boolean') centerOn = st.centerOn; } catch (e) {}
+function saveSettings() {
+    try { const tmp = SETTINGS + '.tmp'; fs.writeFileSync(tmp, JSON.stringify({ centerOn: centerOn }) + '\n'); fs.renameSync(tmp, SETTINGS); }
+    catch (e) { note('settings: ' + e.message); }
+}
 const FREE_MIN_KB = 300 * 1024;
 const USB_FIRST_MS = +process.env.KER_LOG_USB_FIRST || 60000;
 const USB_EVERY_MS = 600000;
@@ -295,6 +304,7 @@ function moving() { return ctx.spd === null ? true : ctx.spd > 0; }   // speed u
 function sigOf(b) { let h = 0; for (let i = 0; i < b.length; i += 997) h = (h * 31 + b[i]) | 0; return h + ':' + b.length; }
 const DIMS = [[1920, 720], [1920, 480], [1280, 480], [1920, 1080], [1280, 720]];
 function centerShot() {
+    if (!centerOn) { centerNote = 'off'; return; }
     if (centerBusy || !moving()) return;
     const kb = freeKB(ROOT);
     if (kb >= 0 && kb < FREE_MIN_KB) { centerNote = 'low space'; return; }
@@ -493,7 +503,7 @@ function usbCleanOld() {
 }
 
 /* ------------------------------------------------------------------ control socket */
-//   app -> ker-log  {"cmd":"status"} | {"cmd":"copy"} | {"cmd":"full"} | {"cmd":"cleanOld"}
+//   app -> ker-log  {"cmd":"status"} | {"cmd":"copy"} | {"cmd":"full"} | {"cmd":"cleanOld"} | {"cmd":"center","on":true|false}
 //   ker-log -> app  {"ev":"status", ...} on connect, after each command and every 2 s
 const svc = {};   // tag -> 'up' | 'down' | 'off'
 function statusObj() {
@@ -505,7 +515,7 @@ function statusObj() {
     return { ev: 'status', version: VERSION, upSec: Math.round((Date.now() - sessionT0) / 1000), session: session,
         services: { up: up.length, total: tags.length, down: tags.filter((t) => svc[t] !== 'up') },
         logs: sum(dirFiles(DATA, /^drive-.*\.jsonl$/)), center: sum(dirFiles(CENTER, /^scr-.*\.jpg$/)),
-        centerAgoSec: centerLastAt ? Math.round((Date.now() - centerLastAt) / 1000) : null, centerNote: centerNote,
+        centerAgoSec: centerLastAt ? Math.round((Date.now() - centerLastAt) / 1000) : null, centerNote: centerNote, centerOn: centerOn,
         limitsMB: { logs: LOG_TOTAL >> 20, center: CENTER_TOTAL >> 20, usbLogs: USB_LOG_MAX >> 20 }, signals: signals, usb: usb, busy: busy,
         last: last ? Object.assign({ agoSec: Math.round((Date.now() - last.at) / 1000) }, last) : null };
 }
@@ -538,6 +548,10 @@ function statusObj() {
                 if (m.cmd === 'copy') { note('app: copy'); job('copy', () => usbCopy('button')); }
                 else if (m.cmd === 'full') { note('app: full export'); job('full', usbFull); }
                 else if (m.cmd === 'cleanOld') { note('app: remove old folders'); job('clean', usbCleanOld); }
+                else if (m.cmd === 'center' && typeof m.on === 'boolean') {
+                    centerOn = m.on; saveSettings(); centerNote = centerOn ? '' : 'off';
+                    note('app: centre screen ' + (centerOn ? 'on' : 'off')); sendAll();
+                }
                 else send(sock, statusObj());
             }
         });

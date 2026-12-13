@@ -5,8 +5,8 @@ X4 (G02) MGU / iDrive 7에서 차 데이터를 모으는 도구를 **하나로**
 
 | Store 항목 | 종류 | 하는 일 |
 |---|---|---|
-| **KER Log (drive log + USB)** `ker-log` 1.4.0 | 백그라운드 서비스 | 주행 신호 기록(듣기만 함), 센터 화면 JPEG, USB 복사, 차량 정보 내보내기 |
-| **KER Log** `ker_log` 1.1.0 | iDrive 앱 화면 | 상태 보기 + 버튼 3개 |
+| **KER Log (drive log + USB)** `ker-log` 1.4.1 | 백그라운드 서비스 | 주행 신호 기록(듣기만 함), 센터 화면 JPEG(켰을 때만), USB 복사, 차량 정보 내보내기 |
+| **KER Log** `ker_log` 1.2.0 | iDrive 앱 화면 | 상태 보기 + 버튼 4개 |
 
 ## 설치 (MGU Store)
 1. Store → Settings → **+ Add source** → `ker7123/ker_tools`, 브랜치 `main`
@@ -18,6 +18,7 @@ X4 (G02) MGU / iDrive 7에서 차 데이터를 모으는 도구를 **하나로**
 - iDrive 앱 목록의 **KER Log**:
   - **USB로 복사** — 지금 바로 복사
   - **차량 정보까지 전체 내보내기** — 개발용 차량 정보(SOME/IP 카탈로그, HMI 파일 목록, 순정 ACC 그래픽, 카메라 점검, 서비스 로그)를 `ker-log/car-info/`에 (약 1분)
+  - **센터 화면 캡처 켜기 / 끄기** — 1.4.1부터 **기본은 꺼짐**. 네이버 표지판 샘플처럼 화면이 필요할 때만 켭니다 (설정은 재부팅 후에도 유지)
   - **USB의 옛 폴더 지우기** — 예전 도구가 만든 `ker-drive-log/`, `mgu-export/` 삭제 (두 번 눌러야 지워짐, 다른 파일은 건드리지 않음)
 - 업로드할 때는 USB의 `ker-log/` 폴더 하나만 압축하면 됩니다.
 
@@ -26,7 +27,7 @@ X4 (G02) MGU / iDrive 7에서 차 데이터를 모으는 도구를 **하나로**
 ker-log/
   status.txt            버전, 연결된 신호 서비스, 신호 개수
   logs/drive-<UTC 시각>-01.jsonl  주행 기록 (시동/깨어남마다 새 파일, 8MB마다 -02, -03 …)
-  center/scr-<UTC 시각>.jpg     센터 화면 (주행 중 10초마다, 바뀐 화면만)
+  center/scr-<UTC 시각>.jpg     센터 화면 (캡처를 켰을 때만, 주행 중 10초마다, 바뀐 화면만)
   apps/ambient|cluster|aa-map/  엠비언트·계기판·AA 지도 앱 로그
   car-info/             (전체 내보내기 때만)
 ```

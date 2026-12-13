@@ -3,14 +3,14 @@
 /**
  * control - the KER Log app's client of ker-log's control socket (ker-log 1.0.0).
  *
- *   app     -> ker-log  {"cmd":"status"} | {"cmd":"copy"} | {"cmd":"full"} | {"cmd":"cleanOld"}
+ *   app     -> ker-log  {"cmd":"status"} | {"cmd":"copy"} | {"cmd":"full"} | {"cmd":"cleanOld"} | {"cmd":"center","on":bool}
  *   ker-log -> app      {"ev":"status", version, upSec, session, services:{up,total,down},
  *                        logs:{n,bytes}, center:{n,bytes}, centerAgoSec, centerNote, limitsMB:{logs,center},
  *                        signals:{turn,lca,autohold,mode,pdc}, usb:[{mp,ro,freeMB,old:[...]}],
  *                        busy:null|'copy'|'full'|'clean', last:{agoSec,what,ok,text}|null}
  *                       (on connect, after each command and every 2 s)
  *
- * KerLogControl turns the status into the page's five lines and three buttons (Korean texts).
+ * KerLogControl turns the status into the page's five lines and four buttons (Korean texts).
  */
 'use strict';
 
@@ -221,6 +221,21 @@ class KerLogControl extends EventEmitter {
         }
     }
 
+    /* 1.2.0: centre screen capture on / off (ker-log 1.4.1 keeps it off unless turned on). */
+    centerToggle() {
+        if (!this.connected()) {
+            return;
+        }
+        this.ctl.send({ cmd: 'center', on: !this.status.centerOn });
+    }
+
+    screenButtonText() {
+        if (!this.connected()) {
+            return '센터 화면 캡처';
+        }
+        return this.status.centerOn ? '센터 화면 캡처 끄기' : '센터 화면 캡처 켜기';
+    }
+
     cleanOld() {
         if (!this.canRun() || !this.hasOld()) {
             return;
@@ -255,6 +270,9 @@ class KerLogControl extends EventEmitter {
         }
         const s = this.status;
         const c = s.center || {};
+        if (s.centerOn === false) {
+            return `센터 화면 캡처 꺼짐 · 저장된 ${c.n || 0}장 ${mb(c.bytes)}`;
+        }
         const when = s.centerAgoSec === null || s.centerAgoSec === undefined ? '아직 없음' : `마지막 ${ago(s.centerAgoSec)}`;
         return `센터 화면 ${c.n || 0}장 ${mb(c.bytes)} / 최대 ${(s.limitsMB || {}).center || 30}MB · ${when}`;
     }

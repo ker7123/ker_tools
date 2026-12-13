@@ -81,6 +81,16 @@ const logLines = () => fs.readdirSync(path.join(T, 'car', 'logs')).map((n) => fs
     assert.ok(fs.readdirSync(path.join(T, 'car', 'logs')).every((n) => /-\d\d\.jsonl$/.test(n)), 'parts numbered -01');
     assert.ok(L.some((l) => l.k === 'avail' && l.s === 'Cam.ICAM2'), 'camera service without notified names: availability recorded');
 
+    // centre screen: off by default (1.4.1), the app's button turns it on and it is kept
+    await new Promise((r) => setTimeout(r, 1500));
+    assert.strictEqual(c.status.centerOn, false);
+    assert.strictEqual((c.status.center || {}).n, 0, 'no screens while off');
+    assert.ok(/꺼짐/.test(c.screensText()), c.screensText());
+    assert.ok(/켜기/.test(c.screenButtonText()), c.screenButtonText());
+    c.centerToggle();
+    await until(() => c.status.centerOn === true, 5000, 'centre on');
+    assert.deepStrictEqual(JSON.parse(fs.readFileSync(path.join(T, 'car', 'settings.json'), 'utf8')), { centerOn: true });
+    assert.ok(/끄기/.test(c.screenButtonText()), c.screenButtonText());
     // centre screen JPEGs
     await until(() => (c.status.center || {}).n >= 2, 15000, 'two screens');
     const jpgs = fs.readdirSync(path.join(T, 'car', 'center')).filter((n) => /\.jpg$/.test(n));
@@ -103,7 +113,7 @@ const logLines = () => fs.readdirSync(path.join(T, 'car', 'logs')).map((n) => fs
     assert.ok(fs.readdirSync(path.join(base, 'center')).length >= 2);
     assert.strictEqual(fs.readFileSync(path.join(base, 'apps/ambient/ambient.log'), 'utf8'), 'ambient log\n');
     assert.ok(fs.existsSync(path.join(base, 'apps/cluster/status.txt')));
-    assert.ok(/ker-log 1\.4\.0/.test(fs.readFileSync(path.join(base, 'status.txt'), 'utf8')));
+    assert.ok(/ker-log 1\.4\.1/.test(fs.readFileSync(path.join(base, 'status.txt'), 'utf8')));
 
     // 1.4.0: a log the car has dropped stays on the stick
     fs.writeFileSync(path.join(base, 'logs', 'drive-19990101-000000-01.jsonl'), '{}\n');

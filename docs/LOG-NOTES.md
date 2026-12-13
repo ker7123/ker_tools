@@ -101,3 +101,20 @@ VideoDisplayStatus, VideoBuffer (서비스가 뜨고 사라지는 것 + 알림 �
 ### 엠비언트 명령 속도 (ker-ambient 로그)
 조명 명령 1,145회: 중앙값 205ms, 90% 482ms, 최대 1.1초, 실패 3회(3초 시간 초과). 깜빡이 한 번(켜기+끄기)에 0.4~1초 걸려서
 0.64초 주기를 명령마다 따라가기는 빠듯함.
+
+### 차선 유지·조향 보조 (후보, 2026-12-13 남은 구간에서)
+- 보조 상태를 직접 주는 서비스(`DisplayDriverAssistanceLateral`, `…Coordinated`, `StatusDriverAssistanceFunctions`, `SettingsDriverAssistanceFunctions`)는 끝까지 **뜨지 않음**
+- 후보: `Steer.ActualSteeringAngleDriver.controlHandsOffRecognitionVehicleGuiding` — 평소 `HANDS_MINUS_OFF_SLEEPMODE`,
+  가끔 `HANDS_MINUS_OFF_EINSCHALTEN`(핸즈오프 감지 켜짐). 22:08:43 58 km/h에서 3초, 22:09:04~22:09:44 37~40 km/h에서 몇 번
+- 사용자 메모: 차선 유지 보조는 60 km/h 이상 자동으로 알고 있지만, 비머코드로 0 km/h부터 동작하게 바꿨을 수 있음 → 다음 주행에서
+  60 km/h 이상으로 차선에 살짝 붙어 개입을 일으켜 이 값이 같이 바뀌는지 확인
+
+### 에코 (2026-12-13 남은 구간에서)
+- 에코 프로 전환 22:10:08 (`ECO_PRO_EFFICIENT`), 그 뒤 약 2분만 남음. 보너스 거리 자체로 보이는 값은 없음 (보너스가 있던 구간은 지워짐)
+- `KombiIF.statusECORange.displayRangeECO`: 98~107 km, 컴포트에서도 옴, 일반 주행가능거리 `statusRangeTankStatus.range`(94~98)보다 7~9 km 큼
+  → 에코 기준 주행가능거리로 봄. 보너스 = 둘의 차이일 수 있음 (계기판 보너스 숫자 사진과 비교 필요)
+- `KombiIF.statusDrivingStyleDisplay`: `drivingBehaviourECOCategorie1~3` 0/1 + `…Status` `BLINKEND`/`NICHT_BLINKEND` (운전 습관 3칸으로 봄)
+- `Eff.statusPowerRelativRecuperation.displayECOActualValuePowerRelativeRecuperation` 0/10 (회생), `FES.statusFESDisplay` ECO 속도 안내 130 km/h
+
+### 1.4.1
+- 센터 화면 캡처는 기본 꺼짐 (KER Log 앱 1.2.0의 버튼으로 켜고 끔, `/var/opt/ker-log/settings.json`)
