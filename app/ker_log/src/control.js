@@ -6,7 +6,7 @@
  *   app     -> ker-log  {"cmd":"status"} | {"cmd":"copy"} | {"cmd":"full"} | {"cmd":"cleanOld"} | {"cmd":"center","on":bool}
  *   ker-log -> app      {"ev":"status", version, upSec, session, services:{up,total,down},
  *                        logs:{n,bytes}, center:{n,bytes}, centerAgoSec, centerNote, limitsMB:{logs,center},
- *                        signals:{turn,lca,autohold,mode,pdc}, usb:[{mp,ro,freeMB,old:[...]}],
+ *                        signals:{acc,turn,lca,autohold,mode,pdc,...}, usb:[{mp,ro,freeMB,old:[...]}],
  *                        busy:null|'copy'|'full'|'clean', last:{agoSec,what,ok,text}|null}
  *                       (on connect, after each command and every 2 s)
  *
@@ -277,12 +277,12 @@ class KerLogControl extends EventEmitter {
         return `센터 화면 ${c.n || 0}장 ${mb(c.bytes)} / 최대 ${(s.limitsMB || {}).center || 30}MB · ${when}`;
     }
 
-    signalsText() {
+    signalsText() {   // 1.3.0: ACC first (ker-log 1.5.0 ACC search)
         if (!this.connected()) {
             return ' ';
         }
         const g = this.status.signals || {};
-        return `깜빡이 ${g.turn || 0} · 측후방 ${g.lca || 0} · 오토홀드 ${g.autohold || 0} · 주행모드 ${g.mode || 0} · PDC ${g.pdc || 0} · 토크 ${g.torque || 0} · 보조 ${g.assist || 0}`;
+        return `ACC ${g.acc || 0} · 깜빡이 ${g.turn || 0} · 측후방 ${g.lca || 0} · 오토홀드 ${g.autohold || 0} · 주행모드 ${g.mode || 0} · PDC ${g.pdc || 0} · 토크 ${g.torque || 0} · 보조 ${g.assist || 0}`;
     }
 
     usbText() {

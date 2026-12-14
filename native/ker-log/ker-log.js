@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// ker-log 1.4.0: one service for everything we collect from the car, and the only thing that writes to the USB stick.
+// ker-log 1.5.0: one service for everything we collect from the car, and the only thing that writes to the USB stick.
 // Replaces ker-drive-logger (0.6.2), "Drive log -> USB" (ker_drive_log_usb) and "SOME/IP catalog -> USB" (ker-someip-export).
 //
 //  - Drive signals: listens only (subscribes to notifications the car already broadcasts; no method is called,
@@ -21,7 +21,7 @@ const path = require('path');
 const cp = require('child_process');
 const zlib = require('zlib');
 
-const VERSION = '1.4.1';
+const VERSION = '1.5.0';
 const ROOT = process.env.KER_LOG_ROOT || '/var/opt/ker-log';
 const DATA = path.join(ROOT, 'logs');
 const CENTER = path.join(ROOT, 'center');
@@ -139,12 +139,54 @@ const OBJECT_SKIP = /StandardDeviation|Probability|^ObjectMovement$/;
 const OBJECT_EVERY_MS = 2000;
 const OBJECT_RE = /Object|TrafficParticipant|RoadUser|Surrounding|EnvironmentModel|Fusion/i;
 const OBJECT_NS = /^de\.bmw\.(dass|environmentalmodel|infotainment\.fasus)\./;
+// 1.5.0 ACC search: the ACC signals recorded so far (ADV, FASuS longitudinal guidance, TSD longitudinal) have not shown
+// the set speed or the distance step, yet the HUD shows both, so they come from some other service. The whole catalog
+// is searched (every namespace):
+//  - an interface whose name looks like ACC / cruise / longitudinal guidance / HUD: recorded whole (one line a second a
+//    name; a name whose value is big, one line every 10 s), its availability too (it may only come up with ACC on)
+//  - in any other interface, the notified names that look like ACC (set speed, distance step, cruise, steering wheel
+//    buttons): those names (one line every 0.5 s at most)
+// Listens only, as the rest. The hits go to the log ('acc candidates:') and, with the names the car does not notify and
+// the methods (never called), to car-info/acc-catalog.txt in the full export.
+const ACC_IF_RE = [/Longitudinal(?!Acceleration)|Cruise|SpeedControl|DistanceControl|Tempomat|SpeedLimitAssist|SpeedLimitInfo|HeadUp|SetSpeed|DesiredSpeed/i,
+    /ACC(?![a-z])|Acc(?=[A-Z_0-9]|$)|HUD|DCC/];
+const ACC_NAME_RE = [/Longitudinal(?!Acceleration)|Cruise|SetSpeed|SpeedSet|DesiredSpeed|TargetSpeed|WishSpeed|Wunschgeschw|Sollgeschw|Tempomat|DistanceLevel|DistanceStep|DistanceStage|TimeGap|Zeitluecke|Abstandsstufe|FollowDistance|SpeedLimitAssist|SpeedLimitInfo|SpeedAdopt|SpeedTakeover|Uebernahme|SteeringWheelButton|Lenkradtaste/i,
+    /ACC(?![a-z])|Acc(?=[A-Z_0-9]|$)|^acc(?=[A-Z_0-9]|$)|DCC|MFL/];
+const accIf = (short) => ACC_IF_RE.some((r) => r.test(short));
+const accName = (n) => ACC_NAME_RE.some((r) => r.test(n));
+const ACC_EVERY_MS = 1000, ACC_NAME_MS = 500, ACC_BIG = 4096, ACC_BIG_MS = 10000;
+const accFound = [];   // [{ id, tag, how: 'whole' | 'names', names: [...] }]
+function notified(entry) {
+    return Object.keys(entry.fields || {}).filter((n) => entry.fields[n] && entry.fields[n].notifier).concat(Object.keys(entry.events || {}));
+}
 function discover() {
     if (!db) return;
-    const I = db.interfaces || db, have = new Set(WANT.map((w) => w.id)), found = [], objs = [];
+    const I = db.interfaces || db, have = new Set(WANT.map((w) => w.id)), found = [], objs = [], accs = [];
+    // ACC names inside the interfaces already listed above (TSD, KombiIF, CDS ...): added to them
+    WANT.forEach((w) => {
+        const e = I[w.id]; if (!e || w.all) return;
+        const add = notified(e).filter((n) => accName(n) && !(n in w.names));
+        if (!add.length) return;
+        add.forEach((n) => { w.names[n] = ACC_NAME_MS; });
+        accFound.push({ id: w.id, tag: w.tag, how: 'names', names: add }); accs.push(w.tag + '(' + add.join(',') + ')');
+    });
     Object.keys(I).forEach((id) => {
         if (have.has(id)) return;
         const short = id.split('.').pop();
+        if (accIf(short)) {
+            const tag = 'Acc.' + short;
+            WANT.push({ id: id, tag: tag, all: ACC_EVERY_MS, big: true, avail: true, names: {} }); have.add(id);
+            accFound.push({ id: id, tag: tag, how: 'whole', names: notified(I[id]) }); accs.push(tag);
+            return;
+        }
+        const hits = notified(I[id]).filter(accName);
+        if (hits.length && !(ASSIST_RE.test(short) || (OBJECT_NS.test(id) && OBJECT_RE.test(short)))) {
+            const tag = 'Acc.' + short, names = {};
+            hits.forEach((n) => { names[n] = ACC_NAME_MS; });
+            WANT.push({ id: id, tag: tag, big: true, names: names }); have.add(id);
+            accFound.push({ id: id, tag: tag, how: 'names', names: hits }); accs.push(tag + '(' + hits.join(',') + ')');
+            return;
+        }
         if (ASSIST_RE.test(short)) {
             const tag = 'X.' + short;
             WANT.push({ id: id, tag: tag, all: 1000, names: {} }); found.push(tag); have.add(id);
@@ -155,9 +197,34 @@ function discover() {
     });
     note('assist candidates: ' + (found.length ? found.join(', ') : 'none'));
     note('object candidates: ' + (objs.length ? objs.join(', ') : 'none'));
+    note('acc candidates: ' + (accs.length ? accs.join(', ') : 'none'));
+}
+// 1.5.0: the catalog's ACC-looking interfaces and names, for car-info/acc-catalog.txt (with what was received so far)
+function accCatalog() {
+    if (!db) return 'no catalog\n';
+    const I = db.interfaces || db, out = ['ker-log ' + VERSION + ' ACC search, ' + new Date().toISOString(),
+        'whole = interface name looks like ACC (recorded whole); names = only these names recorded; - = not recorded',
+        'per name: kind (field+notify / field / event / method), then received/written count and the last value written', ''];
+    Object.keys(I).sort().forEach((id) => {
+        const e = I[id], short = id.split('.').pop();
+        const kinds = [];
+        Object.keys(e.fields || {}).forEach((n) => kinds.push([n, e.fields[n] && e.fields[n].notifier ? 'field+notify' : 'field']));
+        Object.keys(e.events || {}).forEach((n) => kinds.push([n, 'event']));
+        Object.keys(e.methods || {}).forEach((n) => kinds.push([n, 'method']));
+        const whole = accIf(short), hits = kinds.filter((k) => whole || accName(k[0]));
+        if (!hits.length) return;
+        const f = accFound.find((x) => x.id === id), w = WANT.find((x) => x.id === id);
+        out.push(id + '  (service ' + e.serviceId + ', ' + (f ? f.how + ', tag ' + f.tag : w ? 'tag ' + w.tag : '-') + (w && svc[w.tag] ? ', ' + svc[w.tag] : '') + ')');
+        hits.forEach((k) => {
+            const st = w && stats[w.tag + '.' + k[0]];
+            out.push('    ' + k[0] + '  ' + k[1] + (st ? '  ' + st.n + '/' + st.logged + (st.last ? '  ' + String(st.last).slice(0, 300) : '') : ''));
+        });
+    });
+    if (out.length === 4) out.push('(nothing found)');
+    return out.join('\n') + '\n';
 }
 // the counts the app shows (status line "signals")
-const KEY_SIGNALS = { turn: /^Light\.Indicators$/, lca: /^LCA\./, autohold: /^VSM\.StandStillFunction$/, mode: /^FES\.statusFESVehicleDynamicSwitchHMI$/,
+const KEY_SIGNALS = { acc: /^(Acc\.|ADV\.|FASuS\.displayDriverAssistenceSystemLongitudinalGuidance$|TSD\.displayDriverAssistanceLongitudinal$)/, turn: /^Light\.Indicators$/, lca: /^LCA\./, autohold: /^VSM\.StandStillFunction$/, mode: /^FES\.statusFESVehicleDynamicSwitchHMI$/,
     pdc: /^(PDC|FASuS\.statusPDC)/, cam: /^Cam\./, objects: /^Obj\./, torque: /^FES\.statusActualValueTorque2$/, assist: /^(FASuS\.display|Lane\.|X\.)/ };
 
 /* ------------------------------------------------------------------ small helpers */
@@ -273,10 +340,14 @@ function speedOf(v) {   // the vehicle speed as a plain number (the counter used
     return null;
 }
 const stats = {};
-function recorder(name, mode) {
+function recorder(name, mode, big) {
     const st = stats[name] = { n: 0, logged: 0, last: null };
     let pending = null, timer = null, lastAt = 0;
-    const emit = (val, key) => { st.logged++; st.last = key; line('v', name, val); lastAt = Date.now(); };
+    const emit = (val, key) => {
+        st.logged++; st.last = key; line('v', name, val); lastAt = Date.now();
+        // 1.5.0: a big value in an interface recorded whole for the ACC search: one line every 10 s at most
+        if (big && key.length > ACC_BIG && (mode === 'all' || mode < ACC_BIG_MS)) { mode = ACC_BIG_MS; note(name + ': big value, one line every 10 s'); }
+    };
     return (raw) => {
         st.n++;
         let val; try { val = plain(raw); } catch (e) { val = String(raw); }
@@ -470,6 +541,7 @@ function fullExport(done) {
             'programs (camera/video/grab): ' + ls('/usr/bin', /cam|avb|video|winston|grab/i),
             'installed in /var/opt: ' + ls(sys('/var/opt')), '/etc version files: ' + ls(sys('/etc'), /version|build|release|variant/i)].join('\n') + '\n', 'utf8')]);
         const hl = hmiListing();
+        files.push(['acc-catalog.txt', Buffer.from(accCatalog(), 'utf8')]);
         files.push(['hmi-files.txt', Buffer.from(hl.all, 'utf8')], ['hmi-files-acc-cluster.txt', Buffer.from(hl.hits, 'utf8')]);
         treeFiles(sys('/mnt/dataro/data/hmi/bmw/id7/widgetasset/sichtabsicht'), 'stock-acc-graphics/', files);
         JOURNALS.forEach((u) => files.push(['journal/' + u + '.txt', Buffer.from(runSync('journalctl', ['-u', u + '.service', '-n', '300', '--no-pager', '-o', 'short-iso']), 'utf8')]));
@@ -631,7 +703,7 @@ function start(w, tries) {
             line('up', w.tag, ways[i][0]);
             try { p.subscribeToAvailability((a) => { svc[w.tag] = a ? 'up' : 'down'; line('avail', w.tag, !!a); }); } catch (e) {}
             names.forEach((n) => {
-                const rec = recorder(w.tag + '.' + n, w.names[n]);
+                const rec = recorder(w.tag + '.' + n, w.names[n], w.big);
                 tick(() => p.subscribe({ name: n, onReceive: rec })).catch((e) => note(w.tag + '.' + n + ' subscribe: ' + (e && e.message || e)));
             });
         }, (e) => { if (!tries || tries % 30 === 0) note(w.tag + ' ' + ways[i][0] + ': ' + (e && e.message || e)); tryWay(i + 1); });

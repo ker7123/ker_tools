@@ -15,6 +15,12 @@ const SCRIPT = {
         { length: 1107, counter: 2, timestamp: 12, dataID: 7, numberOfObjects: 1,
         objectPositionInfo: [{ positionX: 30.151412963867188, positionY: 3.8510003089904785 }, { positionX: 0, positionY: 0 }, { positionX: 0, positionY: 0 }] }],
     'ObjectRecognitionFrontCamera.ObjectPositionStandardDeviation': [{ numberOfObjects: 1, objectPositionStdDev: [{ standardDeviationPositionX: 0.66 }] }],
+    // 1.5.0 ACC search
+    'Speed.cruiseControlSetSpeed': [90, 100],
+    'CruiseControlDisplay.statusSetSpeed': [{ setSpeed: 100 }, { setSpeed: 110 }],
+    'CruiseControlDisplay.bigPicture': ['a'.repeat(5000), 'b'.repeat(5000), 'c'.repeat(5000)],
+    'Misc.desiredSpeedACC': [{ speed: 80 }],
+    'Misc.other': [{ x: 1 }],
     'Light.Indicators': [{ statusIndicateDirection: 'BEIDE_BLINKER_AUS' }, { statusIndicateDirection: 'BLINKER_LINKS_EIN' }, { statusIndicateDirection: 'BEIDE_BLINKER_AUS' }]
 };
 const TAGS = { SpeedAcceleration: 'Speed', BeltContactSeatOccupancy: 'Belt', Light: 'Light', LateralCollisionAvoidance: 'LCA', LaneBoundaries: 'Lane' };

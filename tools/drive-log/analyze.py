@@ -172,6 +172,27 @@ MOMENT_SIGS = [
     ('PDC', lambda n: n in ('PDCFn.statusFunctionActivePDC', 'FASuS.statusPDCStatusFunction')),
     ('camera', lambda n: n.startswith('Cam.')),
 ]
+# ker-log 1.5.0 ACC search: Acc.* (found in the catalog by name) plus the ACC signals recorded before
+ACC_KNOWN = ('ADV.assistedDrivingViewFunctionInputIbVip', 'TSD.displayDriverAssistanceLongitudinal',
+             'FASuS.displayDriverAssistenceSystemLongitudinalGuidance')
+ACC_SETTING_MAX = 30   # a set speed / distance step takes few values in a drive; more = a measured value
+
+
+def is_acc(n):
+    return n.startswith('Acc.') or n in ACC_KNOWN or '.' in n and re.search(
+        r'Cruise|SetSpeed|DesiredSpeed|TargetSpeed|DistanceLevel|DistanceStep|TimeGap|ACC(?![a-z])|Acc(?=[A-Z_0-9]|$)|^acc(?=[A-Z_0-9]|$)',
+        n.split('.', 1)[1]) is not None
+
+
+def acc_candidates(s, tab=None):
+    """ACC search: every ACC-looking signal with its changes and distinct values; few distinct values (a setting such as the
+    set speed or the distance step) first."""
+    tab = tab or signal_table(s)
+    out = []
+    for n, r in tab.items():
+        if is_acc(n):
+            out.append((n, r['n'], len(r['values']), r))
+    return sorted(out, key=lambda x: (not (2 <= x[2] <= ACC_SETTING_MAX), x[2], x[0]))
 
 
 def stops(s):
@@ -196,6 +217,7 @@ def key_moments(s):
     """The car's own state changes in time order, with the speed at that moment: each test of the drive
     (mode change, ACC on/off, lane keeping on/off, Auto Hold ...) shows up here by itself."""
     out, spd, last = [], None, {}
+    acc_set = {n for n, k, d, r in acc_candidates(s) if d <= ACC_SETTING_MAX}   # ACC signals that act like a setting
     for e in s.events:
         if e.get('k') == 'avail' and str(e.get('s', '')).startswith('Cam.'):   # a camera service came up / went away
             out.append((e['ts'], 'camera', e['s'] + ' (service)', 'available' if e.get('v') else 'gone', spd))
@@ -206,7 +228,7 @@ def key_moments(s):
         if n == 'Speed.vehicleSpeed':
             spd = speed_kmh(e.get('v'))
             continue
-        kind = next((k for k, f in MOMENT_SIGS if f(n)), None)
+        kind = next((k for k, f in MOMENT_SIGS if f(n)), None) or ('ACC' if n in acc_set else None)
         if not kind:
             continue
         v = vstr(e.get('v'), 60)
@@ -465,6 +487,18 @@ def report(sessions, bad, pics, args):
                   for n, k, m, lo, hi in per]
         else:
             L.append('- none: no logged signal changes in a steady 0.25–1.5 s rhythm')
+
+        acc = acc_candidates(s, tab)
+        L += ['', f'### ACC search ({len(acc)} signals)', '',
+              f'Set speed / distance step candidates: signals with 2–{ACC_SETTING_MAX} distinct values come first '
+              '(their changes are also in Key moments as `ACC`); match them with the +/- and distance button presses.', '']
+        if acc:
+            L += ['| signal | changes | distinct | values (count) |', '|---|---|---|---|']
+            for n, k, d, r in acc[:80]:
+                vals = '; '.join(f'`{v}` ×{c}' for v, c in r['values'].most_common(8))
+                L.append(f'| {n} | {k} | {d} | {vals}{" …" if d > 8 else ""} |')
+        else:
+            L.append('- none logged (ker-log 1.5.0 or later records the catalog\'s ACC-looking services; see `acc candidates:` in Notes)')
 
         lca = lca_events(s)
         L += ['', f'### Lane change warning ({len(lca)} changes)', '']

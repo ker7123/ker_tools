@@ -118,3 +118,21 @@ VideoDisplayStatus, VideoBuffer (서비스가 뜨고 사라지는 것 + 알림 �
 
 ### 1.4.1
 - 센터 화면 캡처는 기본 꺼짐 (KER Log 앱 1.2.0의 버튼으로 켜고 끔, `/var/opt/ker-log/settings.json`)
+
+## 1.5.0 (2026-12-14): ACC 서비스 찾기
+
+ACC를 켤 때는 항상 차선 유지(핸들 보조)까지 함께 켬. HUD에는 설정 속도와, 가끔 설정 속도를 올리거나 낮추라는 표시(+/-를 누르면 제한속도로 맞춰짐)가 뜸.
+지금까지 기록한 ADV `assistedDrivingViewFunctionInputIbVip`, FASuS `displayDriverAssistenceSystemLongitudinalGuidance`, TSD `displayDriverAssistanceLongitudinal`로는
+설정 속도·거리 단계를 확인하지 못함 → 카탈로그 전체에서 ACC처럼 보이는 인터페이스(통째로, `Acc.` 태그)와 이름(그 이름만)을 찾아 기록.
+목록은 로그 `acc candidates:` 줄과 전체 내보내기의 `car-info/acc-catalog.txt`.
+
+### 다음 주행 때 할 것 (순서 상관없음, 구분 신호 필요 없음)
+1. 시동 후 잠깐 정차한 채로 두기 (ACC 꺼진 상태의 값)
+2. ACC + 핸들 보조 켜기 → 설정 속도를 **+ 로 몇 번, - 로 몇 번** (한 번 누를 때마다 1~2초 간격)
+3. 거리 버튼으로 **거리 단계를 끝까지 한 바퀴**
+4. HUD에 제한속도 맞추라는 표시가 뜨면 +/- 눌러 맞추기 (가능하면 그 시각 기억)
+5. ACC 끄기 → 다시 켜기(재개)
+6. 정차 후 USB를 꽂은 채로 KER Log 앱 **차량 정보까지 전체 내보내기** (acc-catalog.txt에 받은 값이 같이 들어감)
+
+KER Log 앱 신호 줄의 `ACC` 숫자가 +/-를 누를 때 오르는지 보면 차에서 바로 확인 가능.
+분석: report.md **ACC search** 표에서 값 종류가 적은 신호(2~30개)가 버튼을 누른 횟수만큼 바뀌었는지 보기.
