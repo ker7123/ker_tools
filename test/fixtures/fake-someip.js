@@ -21,6 +21,21 @@ const SCRIPT = {
     'CruiseControlDisplay.bigPicture': ['a'.repeat(5000), 'b'.repeat(5000), 'c'.repeat(5000)],
     'Misc.desiredSpeedACC': [{ speed: 80 }],
     'Misc.other': [{ x: 1 }],
+    // 1.6.0 ACC decode: enums as the car's names (strings) or numbers; the counters change on every message
+    'FASuS.displayDriverAssistenceSystemLongitudinalGuidance': [
+        { cRCDisplayDriverAssistenceSystemLongitudinalGuidance: 1, aliveDisplayDriverAssistenceSystemLongitudinalGuidance: 1, displayXCC: 0,
+            activeFunctionDriverAssistenceSystemLDM: 'KEINE_LAENGSDYNAMIKFUNKTION_AKTIV', displaySLD: 0, statusISA2: 'ISA_NICHT_AKTIV',
+            displayGapChoiceMode: 'KEINE_ANFORDERUNG', displayHDC: 0, displayGapInformation: 'KEINE_ANZEIGE_DER_AI', displayGapChoice: 15,
+            displayRequestSpeed: 15, valueRequestSpeed: 4095 },
+        { cRCDisplayDriverAssistenceSystemLongitudinalGuidance: 2, aliveDisplayDriverAssistenceSystemLongitudinalGuidance: 2, displayXCC: 0,
+            activeFunctionDriverAssistenceSystemLDM: 'KEINE_LAENGSDYNAMIKFUNKTION_AKTIV', displaySLD: 0, statusISA2: 'ISA_NICHT_AKTIV',
+            displayGapChoiceMode: 'KEINE_ANFORDERUNG', displayHDC: 0, displayGapInformation: 'KEINE_ANZEIGE_DER_AI', displayGapChoice: 15,
+            displayRequestSpeed: 15, valueRequestSpeed: 4095 },
+        { cRCDisplayDriverAssistenceSystemLongitudinalGuidance: 3, aliveDisplayDriverAssistenceSystemLongitudinalGuidance: 3, displayXCC: 5,
+            activeFunctionDriverAssistenceSystemLDM: 1, displaySLD: 0, statusISA2: 0, displayGapChoiceMode: 1, displayHDC: 0,
+            displayGapInformation: 2, displayGapChoice: 3, displayRequestSpeed: 1, valueRequestSpeed: 110 }],
+    'FASuS.displayForesight': [{ displayOperationTakeOverSuggestionSpeed: 'ANGEBOT_ZUR_ERHOEHUNG_DER_SETZGESCHWINDIGKEIT', displayTakeOverSuggestionSpeed: 1,
+        displayValueOffsetSuggestionSpeed: 0, statusISA: 'ISA_AKTIV_MANUELL', displaySpeedForesight: '_120', displaySpeedForesightDistance: 40 }],
     'Light.Indicators': [{ statusIndicateDirection: 'BEIDE_BLINKER_AUS' }, { statusIndicateDirection: 'BLINKER_LINKS_EIN' }, { statusIndicateDirection: 'BEIDE_BLINKER_AUS' }]
 };
 const TAGS = { SpeedAcceleration: 'Speed', BeltContactSeatOccupancy: 'Belt', Light: 'Light', LateralCollisionAvoidance: 'LCA', LaneBoundaries: 'Lane' };

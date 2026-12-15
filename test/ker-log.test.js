@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Offline test of ker-log 1.5.0 and the KER Log app's control client, on a POSIX box:
+// Offline test of ker-log 1.6.0 and the KER Log app's control client, on a POSIX box:
 // fake SOME/IP (fixtures/fake-someip.js), fake grabber, a fake "USB stick" folder, a fake /var/opt.
 //
 //   node test/ker-log.test.js
@@ -88,6 +88,19 @@ const logLines = () => fs.readdirSync(path.join(T, 'car', 'logs')).map((n) => fs
     assert.ok(L.some((l) => l.k === 'avail' && l.s === 'Acc.CruiseControlDisplay'), 'whole: availability recorded');
     assert.ok(L.some((l) => l.k === 'avail' && l.s === 'Cam.ICAM2'), 'camera service without notified names: availability recorded');
 
+    // 1.6.0: ACC decode - raw kept on every real change (counters dropped), decoded line only on change
+    assert.strictEqual(L.filter((l) => l.s === 'FASuS.displayDriverAssistenceSystemLongitudinalGuidance').length, 2, 'raw: off, then on');
+    const st = L.filter((l) => l.s === 'ACC.state').map((l) => l.v);
+    assert.strictEqual(st.length, 2, 'ACC.state written once per change');
+    assert.deepStrictEqual([st[0].on, st[0].set, st[0].gap], [false, null, null], 'off: 4095 / 15 = not filled');
+    assert.deepStrictEqual([st[1].on, st[1].fn, st[1].set, st[1].gap, st[1].isa, st[1].gapMode], [true, 'XCC_AKTIV', 110, 3, 'ISA_NICHT_AKTIV', 'ADAPTIVE_ABSTANDSSTUFEN'], 'on: numbers decoded');
+    const sg = L.filter((l) => l.s === 'ACC.suggest');
+    assert.ok(sg.length === 1 && sg[0].v.offer === 'RAISE' && sg[0].v.limit === '_120', 'speed offer decoded');
+    await until(() => c.status.acc && c.status.acc.n === 3, 5000, 'acc status');
+    assert.ok(c.status.acc.fasusG2 === 3, 'group 2 counted');
+    assert.ok(/ACC 켜짐 설정 110 거리 3 · ▲제안/.test(c.signalsText()), c.signalsText());
+    assert.ok(/^ACC 신호 없음 \(그룹2 0\)/.test(new KerLogControl({ ctlPath: 'x' }).accText.call({ status: { acc: { n: 0, fasusUp: true, fasusG2: 0 } } })), 'no group 2 text');
+
     // centre screen: off by default (1.4.1), the app's button turns it on and it is kept
     await new Promise((r) => setTimeout(r, 1500));
     assert.strictEqual(c.status.centerOn, false);
@@ -120,7 +133,7 @@ const logLines = () => fs.readdirSync(path.join(T, 'car', 'logs')).map((n) => fs
     assert.ok(fs.readdirSync(path.join(base, 'center')).length >= 2);
     assert.strictEqual(fs.readFileSync(path.join(base, 'apps/ambient/ambient.log'), 'utf8'), 'ambient log\n');
     assert.ok(fs.existsSync(path.join(base, 'apps/cluster/status.txt')));
-    assert.ok(/ker-log 1\.5\.0/.test(fs.readFileSync(path.join(base, 'status.txt'), 'utf8')));
+    assert.ok(/ker-log 1\.6\.0/.test(fs.readFileSync(path.join(base, 'status.txt'), 'utf8')));
 
     // 1.4.0: a log the car has dropped stays on the stick
     fs.writeFileSync(path.join(base, 'logs', 'drive-19990101-000000-01.jsonl'), '{}\n');
@@ -150,7 +163,7 @@ const logLines = () => fs.readdirSync(path.join(T, 'car', 'logs')).map((n) => fs
     assert.ok(/statusSetSpeed  field\+notify  \d+\/2  \{"setSpeed":110\}/.test(accCat), accCat);
     assert.ok(/setSpeed  method/.test(accCat) && /accMode  field$/m.test(accCat) && /getAccState  method/.test(accCat), accCat);
     assert.ok(!/LaneKeepingAssistant/.test(accCat), 'no unrelated interface');
-    assert.ok(/ACC [1-9]/.test(c.signalsText()), c.signalsText());
+    assert.ok(/^ACC 켜짐/.test(c.signalsText()), c.signalsText());
     ['camera-probe.json', 'diagnostics.txt', 'hmi-files.txt', 'os-release.txt', 'journal/ker-log.txt'].forEach((f) => assert.ok(fs.existsSync(path.join(info, f)), f));
 
     console.log('ker-log test: all OK');

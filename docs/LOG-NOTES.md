@@ -136,3 +136,12 @@ ACC를 켤 때는 항상 차선 유지(핸들 보조)까지 함께 켬. HUD에�
 
 KER Log 앱 신호 줄의 `ACC` 숫자가 +/-를 누를 때 오르는지 보면 차에서 바로 확인 가능.
 분석: report.md **ACC search** 표에서 값 종류가 적은 신호(2~30개)가 버튼을 누른 횟수만큼 바뀌었는지 보기.
+
+## 1.6.0 (2026-12-15): ACC 해독 (후보, 실차 미확인)
+- 출처: Cluster Redline probe-1.txt(2026-12-02)의 차 신호 설명. FASuS v1.3 `displayDriverAssistenceSystemLongitudinalGuidance` 이벤트 0x8002 그룹 2, 8바이트:
+  cRC 8 · alive 4 · cHL 4 · `displayXCC` 12 · `activeFunctionDriverAssistenceSystemLDM` 4 (0 없음, 1 XCC_AKTIV, 2 HDC, 3 SLD) · `displaySLD` 4 · `statusISA2` 2 ·
+  `displayGapChoiceMode` 2 (1 적응형 거리 단계) · `displayHDC` 2 · `displayGapInformation` 2 (2 표시 중) · `displayGapChoice` 4 · `displayRequestSpeed` 4 · `valueRequestSpeed` 12 (4095 = 값 없음)
+- someip.node가 이름별로 풀어 주므로 비트 순서는 신경 쓸 필요 없음. 확인할 것은 단위(km/h 그대로인지)와 거리 단계 번호(1~4인지 0~3인지)
+- 주차 probe에서 FASuS 그룹 1 값(측면 보호·PDC 거리)만 왔고 그룹 2(이 값, `controlConfigurationFAS`)는 0 → 주행 로그의 `FASuS groups` 줄로 확인
+- HUD 속도 제안: `displayForesight.displayOperationTakeOverSuggestionSpeed` 1 = 내리기, 2 = 올리기 (+ `displayTakeOverSuggestionSpeed`, `statusISA`)
+- ECO 보너스 후보: KombiIF `statusECORangeWon` (이름 = "ECO로 얻은 거리")

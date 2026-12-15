@@ -500,6 +500,29 @@ def report(sessions, bad, pics, args):
         else:
             L.append('- none logged (ker-log 1.5.0 or later records the catalog\'s ACC-looking services; see `acc candidates:` in Notes)')
 
+        dec = [e for e in s.events if e.get('k') == 'v' and e.get('s') in ('ACC.state', 'ACC.suggest')]
+        L += ['', f'### ACC decoded ({len(dec)} changes, ker-log 1.6.0)', '',
+              'FASuS longitudinal guidance turned into on / set speed / distance step (raw units, not yet checked against the HUD), '
+              'and the HUD speed offer. Match `set` with the +/- presses and `gap` with the distance button.', '']
+        if dec:
+            dec_ids = {id(e) for e in dec}
+            L += ['| t s | speed | what | on | function | set | gap | offer / limit |', '|---|---|---|---|---|---|---|---|']
+            spd = None
+            for e in s.events:
+                if e.get('k') == 'v' and e.get('s') == 'Speed.vehicleSpeed':
+                    spd = speed_kmh(e.get('v'))
+                if id(e) not in dec_ids:
+                    continue
+                v = e.get('v') or {}
+                sp = '' if spd is None else f'{spd:.0f}'
+                if e['s'] == 'ACC.state':
+                    L.append(f'| {e["ts"]:.1f} | {sp} | state | {v.get("on")} | {v.get("fn")} | {v.get("set")} | {v.get("gap")} | |')
+                else:
+                    L.append(f'| {e["ts"]:.1f} | {sp} | offer | | | | | {v.get("offer")} / {v.get("limit")} |')
+        else:
+            grp = [e for e in s.events if e.get('k') == 'n' and e.get('s') == 'FASuS groups']
+            L.append('- none logged' + (f' (FASuS per event group, last: {vstr(grp[-1].get("v"), 80)})' if grp else ''))
+
         lca = lca_events(s)
         L += ['', f'### Lane change warning ({len(lca)} changes)', '']
         if lca:

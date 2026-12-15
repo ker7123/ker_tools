@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// ker-log 1.5.0: one service for everything we collect from the car, and the only thing that writes to the USB stick.
+// ker-log 1.6.0: one service for everything we collect from the car, and the only thing that writes to the USB stick.
 // Replaces ker-drive-logger (0.6.2), "Drive log -> USB" (ker_drive_log_usb) and "SOME/IP catalog -> USB" (ker-someip-export).
 //
 //  - Drive signals: listens only (subscribes to notifications the car already broadcasts; no method is called,
@@ -21,7 +21,7 @@ const path = require('path');
 const cp = require('child_process');
 const zlib = require('zlib');
 
-const VERSION = '1.5.0';
+const VERSION = '1.6.0';
 const ROOT = process.env.KER_LOG_ROOT || '/var/opt/ker-log';
 const DATA = path.join(ROOT, 'logs');
 const CENTER = path.join(ROOT, 'center');
@@ -68,7 +68,7 @@ const WANT = [
     // steering assist candidates (displayDrivingAssistentSystemsMode ...)
     { id: 'de.bmw.infotainment.fasus.FASuS', tag: 'FASuS', all: 1000, names: { statusDistanceSideProtectionLeft: 300, statusDistanceSideProtectionRight: 300,
         statusPDCDistanceFront2: 300, statusPDCDistanceRear2: 300, statusPDCStatusFunction: 'all', statusCrossTrafficAlert: 'all',
-        displayDriverAssistenceSystemLongitudinalGuidance: 500, statusFAS: 'all', statusNextSpeedLimitRecognition: 'all' } },
+        displayDriverAssistenceSystemLongitudinalGuidance: 'all', statusFAS: 'all', statusNextSpeedLimitRecognition: 'all' } },
     { id: 'de.bmw.dass.ParkDistanceInformation', tag: 'PDC', names: { FrontDistanceNotificationPDC2: 300, RearDistanceNotificationPDC2: 300 } },
     { id: 'de.bmw.dass.parking.PDCFunctions', tag: 'PDCFn', names: { statusFunctionActivePDC: 'all', distanceNotificationFlankProtectionLeft: 300,
         distanceNotificationFlankProtectionRight: 300, audibleMessagePDC: 300 } },
@@ -94,7 +94,9 @@ const WANT = [
         displayForesight: 1000, displayColorLabel: 'all', displayDriverAssistanceLongitudinal: 1000 } },
     { id: 'de.bmw.infotainment.checkcontrol.CheckControlMaster', tag: 'CC', names: { basicList: 'all' } },
     { id: 'de.bmw.infotainment.KombiIF', tag: 'KombiIF', names: { statusActiveCCMessage: 'all', statusMenuCCMessage: 'all', statusRangeTankStatus: 10000,
-        statusDrivingStyleDisplay: 5000, statusECORange: 5000, statusBordcomputerAverage: 5000 } },
+        statusDrivingStyleDisplay: 5000, statusECORange: 5000, statusBordcomputerAverage: 5000,
+        // 1.6.0 ECO PRO bonus distance candidate ("ECO range won") and the coasting distance
+        statusECORangeWon: 5000, statusDisplayMileageSailing: 5000 } },
     // 1.1.0 economy candidates (instant km/L, trip average, coasting, recuperation)
     { id: 'de.bmw.infotainment.resetlogic.ResetLogic', tag: 'Reset', names: { currentConsumption: 1000, averageConsumption: 5000, statusCoastingIgr: 'all' } },
     { id: 'de.bmw.infotainment.drivingexcitement.Efficiencytainment', tag: 'Eff', names: { statusPowerRelativRecuperation: 500 } },
@@ -224,8 +226,75 @@ function accCatalog() {
     return out.join('\n') + '\n';
 }
 // the counts the app shows (status line "signals")
-const KEY_SIGNALS = { acc: /^(Acc\.|ADV\.|FASuS\.displayDriverAssistenceSystemLongitudinalGuidance$|TSD\.displayDriverAssistanceLongitudinal$)/, turn: /^Light\.Indicators$/, lca: /^LCA\./, autohold: /^VSM\.StandStillFunction$/, mode: /^FES\.statusFESVehicleDynamicSwitchHMI$/,
+const KEY_SIGNALS = { acc: /^(ACC\.state$|Acc\.|ADV\.|FASuS\.displayDriverAssistenceSystemLongitudinalGuidance$|TSD\.displayDriverAssistanceLongitudinal$)/, turn: /^Light\.Indicators$/, lca: /^LCA\./, autohold: /^VSM\.StandStillFunction$/, mode: /^FES\.statusFESVehicleDynamicSwitchHMI$/,
     pdc: /^(PDC|FASuS\.statusPDC)/, cam: /^Cam\./, objects: /^Obj\./, torque: /^FES\.statusActualValueTorque2$/, assist: /^(FASuS\.display|Lane\.|X\.)/ };
+
+// 1.6.0 ACC decode. The car's own description of FASuS displayDriverAssistenceSystemLongitudinalGuidance (0xb50e event
+// 0x8002, event group 2) holds the set speed (valueRequestSpeed) and the distance step (displayGapChoice) by name; it was
+// recorded raw (every 0.5 s at most) but nothing read it. Now each received value is also turned into one small line
+// "ACC.state" (only when it changes), and the speed-adoption offer of the HUD ("raise / lower the set speed",
+// FASuS displayForesight) into "ACC.suggest". The units are not checked on the car yet: the raw numbers are kept as they
+// come (4095 / 15 = "not filled" -> null). Listens only, as the rest.
+const ACC_SRC = 'FASuS.displayDriverAssistenceSystemLongitudinalGuidance', SUGGEST_SRC = 'FASuS.displayForesight';
+const E_LDM = { 0: 'NONE', 1: 'XCC_AKTIV', 2: 'HDC_AKTIV', 3: 'SLD_AKTIV', 13: 'NOT_AVAILABLE', 14: 'ERROR', 15: 'UNFILLED' };
+const E_ISA = { 0: 'ISA_NICHT_AKTIV', 1: 'ISA_AKTIV_MANUELL', 2: 'ISA_AKTIV_AUTOMATISCH', 3: 'UNFILLED' };
+const E_GAPMODE = { 0: 'KEINE_ANFORDERUNG', 1: 'ADAPTIVE_ABSTANDSSTUFEN', 3: 'UNFILLED' };
+const E_GAPINFO = { 0: 'KEINE_ANZEIGE_DER_AI', 2: 'ANZEIGE_DER_AI', 3: 'UNFILLED' };
+const E_OFFER = { 0: 'KEIN_UEBERNAHMEANGEBOT', 1: 'REDUCE', 2: 'RAISE', 3: 'INVALID' };
+function en(v, map) { return typeof v === 'number' ? (map[v] || v) : (v === undefined ? null : v); }
+function num(v, bad) { return typeof v === 'number' && v !== bad ? v : null; }
+function accDecode(v) {
+    if (!v || typeof v !== 'object') return null;
+    const fn = en(v.activeFunctionDriverAssistenceSystemLDM, E_LDM);
+    return { fn: fn, on: fn === 'XCC_AKTIV', set: num(v.valueRequestSpeed, 4095), setShown: num(v.displayRequestSpeed, 15),
+        gap: num(v.displayGapChoice, 15), gapMode: en(v.displayGapChoiceMode, E_GAPMODE), gapShown: en(v.displayGapInformation, E_GAPINFO),
+        isa: en(v.statusISA2, E_ISA), xcc: num(v.displayXCC, 4095), sld: num(v.displaySLD, 15) };
+}
+function offerOf(v) {   // the car may send the enum's name or its number
+    const x = en(v, E_OFFER);
+    return x === 'ANGEBOT_ZUR_ERHOEHUNG_DER_SETZGESCHWINDIGKEIT' ? 'RAISE' : x === 'ANGEBOT_ZUR_REDUKTION_DER_SETZGESCHWINDIGKEIT' ? 'REDUCE' : x;
+}
+function suggestDecode(v) {
+    if (!v || typeof v !== 'object') return null;
+    return { offer: offerOf(v.displayOperationTakeOverSuggestionSpeed), offer2: en(v.displayOperationTakeOverSuggestionSpeed2, {}),
+        offerForesight: en(v.displayOperationTakeOverSuggestionSpeedForesight, {}), speed: num(v.displayTakeOverSuggestionSpeed, 15),
+        offset: num(v.displayValueOffsetSuggestionSpeed, 255), isa: en(v.statusISA, E_ISA), limit: en(v.displaySpeedForesight, {}) };
+}
+const accLive = { n: 0, state: null, at: 0, suggest: null, sugAt: 0 };
+function derived(name, fn, store) {   // a decoder fed every received value; writes "<name>" only when its result changes
+    let lastKey = null;
+    return (val) => {
+        let d; try { d = fn(val); } catch (e) { d = null; }
+        if (!d) return;
+        store(d);
+        const key = JSON.stringify(d);
+        if (key === lastKey) return;
+        lastKey = key; line('v', name, d);
+        const st = stats[name] || (stats[name] = { n: 0, logged: 0, last: null });
+        st.n++; st.logged++; st.last = key;
+    };
+}
+const HOOKS = {};
+HOOKS[ACC_SRC] = derived('ACC.state', accDecode, (d) => { accLive.n++; accLive.state = d; accLive.at = Date.now(); });
+HOOKS[SUGGEST_SRC] = derived('ACC.suggest', suggestDecode, (d) => { accLive.suggest = d; accLive.sugAt = Date.now(); });
+// Event groups: on the 2026-12-02 parked probe (Cluster Redline) every FASuS value that came was in event group 1 and
+// none of group 2 (where the longitudinal guidance is). The counts per group go to the log every 5 min and to the app,
+// so a drive shows at once whether group 2 ever arrives on this car.
+const groupOf = {};   // 'Tag.name' -> [groups]
+function groupsOf(entry, n) {
+    const f = (entry.fields && entry.fields[n]) || {}, e = (entry.events && entry.events[n]) || {};
+    return (f.notifier && f.notifier.eventgroups) || (f.event && f.event.groups) || e.eventgroups || e.groups || [];
+}
+function groupCounts(tag) {
+    const out = {};
+    Object.keys(groupOf).forEach((k) => {
+        if (k.indexOf(tag + '.') !== 0) return;
+        const n = stats[k] ? stats[k].n : 0;
+        (groupOf[k].length ? groupOf[k] : ['?']).forEach((g) => { out[g] = (out[g] || 0) + n; });
+    });
+    return out;
+}
+setInterval(() => { if (Object.keys(groupOf).some((k) => k.indexOf('FASuS.') === 0)) line('n', 'FASuS groups', groupCounts('FASuS')); }, 300000);
 
 /* ------------------------------------------------------------------ small helpers */
 function mkdirs(d) { try { fs.mkdirSync(d); } catch (e) { if (e.code === 'ENOENT') { mkdirs(path.dirname(d)); fs.mkdirSync(d); } else if (e.code !== 'EEXIST') throw e; } }
@@ -342,6 +411,7 @@ function speedOf(v) {   // the vehicle speed as a plain number (the counter used
 const stats = {};
 function recorder(name, mode, big) {
     const st = stats[name] = { n: 0, logged: 0, last: null };
+    const hook = HOOKS[name];
     let pending = null, timer = null, lastAt = 0;
     const emit = (val, key) => {
         st.logged++; st.last = key; line('v', name, val); lastAt = Date.now();
@@ -353,6 +423,7 @@ function recorder(name, mode, big) {
         let val; try { val = plain(raw); } catch (e) { val = String(raw); }
         let key; try { key = JSON.stringify(val); } catch (e) { key = String(val); }
         if (name === 'Speed.vehicleSpeed') ctx.spd = speedOf(val);
+        if (hook) hook(val);
         if (mode === 'all') { if (key !== st.last) emit(val, key); return; }
         if (key === st.last && !pending) return;
         const wait = mode - (Date.now() - lastAt);
@@ -578,6 +649,12 @@ function usbCleanOld() {
 //   app -> ker-log  {"cmd":"status"} | {"cmd":"copy"} | {"cmd":"full"} | {"cmd":"cleanOld"} | {"cmd":"center","on":true|false}
 //   ker-log -> app  {"ev":"status", ...} on connect, after each command and every 2 s
 const svc = {};   // tag -> 'up' | 'down' | 'off'
+function accStatus() {   // 1.6.0: the decoded ACC for the app (null values = not received / not filled)
+    const s = accLive.state, g = groupCounts('FASuS');
+    return { n: accLive.n, agoSec: accLive.at ? Math.round((Date.now() - accLive.at) / 1000) : null,
+        on: s ? s.on : null, fn: s ? s.fn : null, set: s ? s.set : null, gap: s ? s.gap : null,
+        offer: accLive.suggest ? accLive.suggest.offer : null, fasusUp: svc.FASuS === 'up', fasusG1: g['1'] || 0, fasusG2: g['2'] || 0 };
+}
 function statusObj() {
     const sum = (a) => ({ n: a.length, bytes: a.reduce((x, f) => x + f.size, 0) });
     const tags = Object.keys(svc), up = tags.filter((t) => svc[t] === 'up');
@@ -588,7 +665,7 @@ function statusObj() {
         services: { up: up.length, total: tags.length, down: tags.filter((t) => svc[t] !== 'up') },
         logs: sum(dirFiles(DATA, /^drive-.*\.jsonl$/)), center: sum(dirFiles(CENTER, /^scr-.*\.jpg$/)),
         centerAgoSec: centerLastAt ? Math.round((Date.now() - centerLastAt) / 1000) : null, centerNote: centerNote, centerOn: centerOn,
-        limitsMB: { logs: LOG_TOTAL >> 20, center: CENTER_TOTAL >> 20, usbLogs: USB_LOG_MAX >> 20 }, signals: signals, usb: usb, busy: busy,
+        limitsMB: { logs: LOG_TOTAL >> 20, center: CENTER_TOTAL >> 20, usbLogs: USB_LOG_MAX >> 20 }, signals: signals, usb: usb, busy: busy, acc: accStatus(),
         last: last ? Object.assign({ agoSec: Math.round((Date.now() - last.at) / 1000) }, last) : null };
 }
 (function startControl() {
@@ -703,6 +780,7 @@ function start(w, tries) {
             line('up', w.tag, ways[i][0]);
             try { p.subscribeToAvailability((a) => { svc[w.tag] = a ? 'up' : 'down'; line('avail', w.tag, !!a); }); } catch (e) {}
             names.forEach((n) => {
+                groupOf[w.tag + '.' + n] = groupsOf(entry, n);
                 const rec = recorder(w.tag + '.' + n, w.names[n], w.big);
                 tick(() => p.subscribe({ name: n, onReceive: rec })).catch((e) => note(w.tag + '.' + n + ' subscribe: ' + (e && e.message || e)));
             });

@@ -5,8 +5,8 @@ X4 (G02) MGU / iDrive 7에서 차 데이터를 모으는 도구를 **하나로**
 
 | Store 항목 | 종류 | 하는 일 |
 |---|---|---|
-| **KER Log (drive log + USB)** `ker-log` 1.5.0 | 백그라운드 서비스 | 주행 신호 기록(듣기만 함), 센터 화면 JPEG(켰을 때만), USB 복사, 차량 정보 내보내기 |
-| **KER Log** `ker_log` 1.3.0 | iDrive 앱 화면 | 상태 보기(ACC 신호 수 포함) + 버튼 4개 |
+| **KER Log (drive log + USB)** `ker-log` 1.6.0 | 백그라운드 서비스 | 주행 신호 기록(듣기만 함), 센터 화면 JPEG(켰을 때만), USB 복사, 차량 정보 내보내기 |
+| **KER Log** `ker_log` 1.4.0 | iDrive 앱 화면 | 상태 보기(ACC 설정 속도·거리 단계 실시간 표시) + 버튼 4개 |
 
 ## 설치 (MGU Store)
 1. Store → Settings → **+ Add source** → `ker7123/ker_tools`, 브랜치 `main`
@@ -42,6 +42,24 @@ ker-log/
 - 측후방(LCA) 이벤트 구독 수정: 이벤트를 속성이 아니라 broadcast로 요청 (예전엔 `Unknown event`로 실패)
 - 속도 판단 수정: 예전엔 속도 대신 카운터 값을 읽어 정차 중에도 "주행 중"으로 봄
 - 계기판 화면 캡처는 뺌 (이 차의 grabber로는 계기판 화면이 없음)
+
+## 1.6.0 (2026-12-15): ACC 설정 속도·거리 단계 해독
+차의 신호 설명(Cluster Redline probe)에서 FASuS `displayDriverAssistenceSystemLongitudinalGuidance`(서비스 0xb50e, 이벤트 0x8002, **이벤트 그룹 2**) 안에
+`valueRequestSpeed`(설정 속도), `displayGapChoice`(거리 단계), `activeFunctionDriverAssistenceSystemLDM`(1 = ACC 작동)이 이름 그대로 들어 있는 것을 확인.
+지금까지는 원본만 0.5초에 한 번 기록하고 아무도 읽지 않았음. 듣기만 하는 것은 그대로.
+- 이 값은 **바뀔 때마다** 기록(카운터만 바뀐 것은 여전히 빼므로 양은 거의 그대로)하고, 받을 때마다 해독해서 바뀐 경우에만 `ACC.state` 한 줄
+  `{on, fn, set, gap, setShown, gapMode, gapShown, isa, xcc, sld}` (4095·15 = 값 없음 → null). **단위는 아직 HUD와 맞춰 보지 않음** — 원본 숫자 그대로
+- HUD의 "설정 속도 올리기/내리기" 제안: FASuS `displayForesight` → `ACC.suggest` `{offer: RAISE/REDUCE, speed, offset, isa, limit}`
+- 이벤트 그룹별 FASuS 수신 횟수를 5분마다 로그(`FASuS groups`)와 앱으로. 주차 중 probe에서는 그룹 1만 오고 그룹 2는 0이었음 → 주행 중에도 0이면 이 차가 그룹 2를 앱에 안 보내는 것
+- ECO PRO 보너스 후보: KombiIF `statusECORangeWon`, 타력 주행 거리 `statusDisplayMileageSailing` (5초에 한 번)
+- KER Log 앱 1.4.0: 신호 줄 맨 앞에 `ACC 켜짐 설정 110 거리 3 · ▲제안`, 값이 한 번도 안 오면 `ACC 신호 없음 (그룹2 0)`
+- `analyze.py`: report.md에 **ACC decoded** 표 (시각·속도·켜짐·설정·거리·제안)
+
+### 다음 주행 때 할 것
+1. ACC + 핸들 보조 켜기 → 센터 화면 KER Log에서 `ACC 켜짐 설정 …`이 뜨는지 (안전한 정차 때 확인)
+2. 설정 속도 +/- 몇 번, 거리 버튼 한 바퀴 → HUD 숫자와 앱의 `설정`·`거리` 숫자가 같이 바뀌는지 (사진 한 장이면 단위 확정)
+3. HUD 제안이 뜨면 `▲제안`/`▼제안`이 같이 뜨는지
+4. 에코 프로 5분 이상 → 계기판 보너스 거리 사진 (`statusECORangeWon`과 비교)
 
 ## 1.5.0 (2026-12-14): ACC 서비스 찾기
 지금까지 기록한 ACC 신호(ADV, FASuS 종방향, TSD 종방향)에서는 **설정 속도·거리 단계**가 보이지 않았습니다. HUD에는 나오니 다른 서비스로 오는 것으로 보고, 차의 신호 목록 전체에서 찾습니다(듣기만 함).

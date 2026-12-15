@@ -277,12 +277,28 @@ class KerLogControl extends EventEmitter {
         return `센터 화면 ${c.n || 0}장 ${mb(c.bytes)} / 최대 ${(s.limitsMB || {}).center || 30}MB · ${when}`;
     }
 
-    signalsText() {   // 1.3.0: ACC first (ker-log 1.5.0 ACC search)
+    /* 1.4.0 (ker-log 1.6.0): the decoded FASuS longitudinal guidance, so a +/- or distance button press shows at once.
+       "ACC 신호 없음 (그룹2 0)" = the value never came: the car does not send event group 2 to us. */
+    accText() {
+        const a = this.status.acc;
+        if (!a) {
+            return 'ACC ?';
+        }
+        if (!a.n) {
+            return a.fasusUp ? `ACC 신호 없음 (그룹2 ${a.fasusG2})` : 'ACC 신호 없음 (FASuS 꺼짐)';
+        }
+        const set = a.set === null || a.set === undefined ? '-' : a.set;
+        const gap = a.gap === null || a.gap === undefined ? '-' : a.gap;
+        const offer = a.offer === 'RAISE' ? ' · ▲제안' : a.offer === 'REDUCE' ? ' · ▼제안' : '';
+        return `ACC ${a.on ? '켜짐' : '꺼짐'} 설정 ${set} 거리 ${gap}${offer}`;
+    }
+
+    signalsText() {   // 1.3.0: ACC first (ker-log 1.5.0 ACC search); 1.4.0: decoded
         if (!this.connected()) {
             return ' ';
         }
         const g = this.status.signals || {};
-        return `ACC ${g.acc || 0} · 깜빡이 ${g.turn || 0} · 측후방 ${g.lca || 0} · 오토홀드 ${g.autohold || 0} · 주행모드 ${g.mode || 0} · PDC ${g.pdc || 0} · 토크 ${g.torque || 0} · 보조 ${g.assist || 0}`;
+        return `${this.accText()} · 깜빡이 ${g.turn || 0} · 측후방 ${g.lca || 0} · 오토홀드 ${g.autohold || 0} · 주행모드 ${g.mode || 0} · PDC ${g.pdc || 0} · 토크 ${g.torque || 0} · 보조 ${g.assist || 0}`;
     }
 
     usbText() {
