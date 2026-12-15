@@ -19,7 +19,7 @@ const logger = logging.getSDKLogger();
 
 const STATE_NAME = 'ST_OnlineApps_KerLog';
 const LINES = ['klRecord', 'klScreens', 'klSignals', 'klUsb', 'klLast'];
-const BUTTONS = ['klCopy', 'klFull', 'klClean', 'klScreen'];
+const BUTTONS = ['klCopy', 'klFull', 'klClean', 'klScreen', 'klDiag', 'klWatch'];
 const PRESS_DEDUPE_MS = 400;
 
 /* RHMI event values arrive as booleans, or as 1/0 on some HMIs. */
@@ -108,6 +108,8 @@ class KerLogApp extends OnlineApp {
         this._bind('klFull', () => this._control.full());
         this._bind('klClean', () => this._control.cleanOld());
         this._bind('klScreen', () => this._control.centerToggle());
+        this._bind('klDiag', () => this._control.diagCheck());
+        this._bind('klWatch', () => this._control.diagWatch());
         // Presses also arrive as the application's raw 'userEvent'; both paths
         // land in _press, which drops a press delivered twice to one.
         rhmi.on('userEvent', (ev) => {
@@ -265,11 +267,15 @@ class KerLogApp extends OnlineApp {
         this._write('klFull', c.fullText());
         this._write('klClean', c.cleanText());
         this._write('klScreen', c.screenButtonText());
+        this._write('klDiag', c.diagText());
+        this._write('klWatch', c.watchText());
         /* Never hide the buttons (ID7 caveat); disable them while a job cannot start. */
         this._setEnabled('klCopy', c.canRun());
         this._setEnabled('klFull', c.canRun());
         this._setEnabled('klClean', c.canRun() && c.hasOld());
         this._setEnabled('klScreen', c.connected());
+        this._setEnabled('klDiag', c.connected() && c.diagJob() !== 'watch');
+        this._setEnabled('klWatch', c.connected() && c.diagJob() !== 'check');
     }
 
     /* ---- shutdown ---- */

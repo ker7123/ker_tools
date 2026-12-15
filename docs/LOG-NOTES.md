@@ -145,3 +145,10 @@ KER Log 앱 신호 줄의 `ACC` 숫자가 +/-를 누를 때 오르는지 보면 
 - 주차 probe에서 FASuS 그룹 1 값(측면 보호·PDC 거리)만 왔고 그룹 2(이 값, `controlConfigurationFAS`)는 0 → 주행 로그의 `FASuS groups` 줄로 확인
 - HUD 속도 제안: `displayForesight.displayOperationTakeOverSuggestionSpeed` 1 = 내리기, 2 = 올리기 (+ `displayTakeOverSuggestionSpeed`, `statusISA`)
 - ECO 보너스 후보: KombiIF `statusECORangeWon` (이름 = "ECO로 얻은 거리")
+
+## 1.7.0 진단 읽기 (2026-12-16, 차에서 미확인)
+- 12-15 주행: ACC를 켜고 속도·거리를 여러 번 바꿨지만 FASuS 그룹 2는 0건 → SOME/IP 경로 대신 진단(UDS)으로 찾음.
+- 보내는 것은 서비스 0x22(읽기)뿐 (`diag.js` `allowed()`). 쓰기·세션 변경·루틴·리셋·고장 삭제 없음. 모든 모듈에 보내는 요청은 `22 F1 50` 하나.
+- 움직이는 동안은 계기판(0x60)만 읽음. 레이더·SAS·카메라·브레이크는 P단 점검에서만.
+- xDrive (idrive7-apps `xdrive.js`, MIT): DSC 0x29 `DBE1` 1 = 켜짐, 0 = 꺼짐. 트랜스퍼 케이스 LMV 0x19 `DB32` 앞축 토크(실제 s16, 자격, 요청 s16, 자격, Nm = 원시값 / 4). 요청 쪽 자격의 끝 바이트 위 두 비트가 모두 1이면 xDrive 꺼짐.
+- 같은 자료에 G01 X3 M40i(DSC 0F2850, LMV 0F29E0)에서 xDrive를 껐다 켠 실측이 있음. 이 도구는 쓰지 않음. 이 차의 번호(`29.F150`, `19.F150`)가 같은지부터 확인.

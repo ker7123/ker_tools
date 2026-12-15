@@ -36,6 +36,7 @@ const SCRIPT = {
             displayGapInformation: 2, displayGapChoice: 3, displayRequestSpeed: 1, valueRequestSpeed: 110 }],
     'FASuS.displayForesight': [{ displayOperationTakeOverSuggestionSpeed: 'ANGEBOT_ZUR_ERHOEHUNG_DER_SETZGESCHWINDIGKEIT', displayTakeOverSuggestionSpeed: 1,
         displayValueOffsetSuggestionSpeed: 0, statusISA: 'ISA_AKTIV_MANUELL', displaySpeedForesight: '_120', displaySpeedForesightDistance: 40 }],
+    'Powertrain.dataDisplayGearboxSecure': [{ dummy4: 'P' }],
     'Light.Indicators': [{ statusIndicateDirection: 'BEIDE_BLINKER_AUS' }, { statusIndicateDirection: 'BLINKER_LINKS_EIN' }, { statusIndicateDirection: 'BEIDE_BLINKER_AUS' }]
 };
 const TAGS = { SpeedAcceleration: 'Speed', BeltContactSeatOccupancy: 'Belt', Light: 'Light', LateralCollisionAvoidance: 'LCA', LaneBoundaries: 'Lane' };
@@ -45,8 +46,18 @@ module.exports = {
         return Promise.resolve({
             init() { return Promise.resolve(); },
             subscribeToAvailability(cb) { setTimeout(() => cb(true), 10); },
+            // 1.7.0: a car where only the cluster (0x60) answers diagnostic reads
+            callMethod(m, q) {
+                const d = Array.from(q.udsData), t = q.targetAddress === 0xDF ? 0x60 : q.targetAddress;
+                const u = d[0] === 0xF1 && d[1] === 0x50 ? [0x62, 0xF1, 0x50, 1, 2, 3] : d[0] === 0xD0 && d[1] === 1 && d.length === 2 ? [0x62, 0xD0, 1, 9] : d[0] === 0xD0 && d[1] === 0 && d.length > 2 ? [0x62, 0xD0, 1, 9] : [0x7F, 0x22, 0x31];
+                if (t === 0x60 && q.serviceID === 0x22 && this.tasu) setTimeout(() => this.tasu({ udsResponse: Buffer.from([0, 0, 0, 0, 0, 0, t, 0, 0].concat(u)), errorCode: 'NO_ERROR' }), 2);
+                return Promise.resolve({ TasuErrorEnum: 'NO_ERROR' });
+            },
             subscribe(o) {
+                if (o.name === 'sendTasuResponse') this.tasu = o.onReceive;
                 const vals = SCRIPT[tag + '.' + o.name] || [];
+                // 1.7.0: the car stops when the test writes this file
+                if (tag + '.' + o.name === 'Speed.vehicleSpeed' && process.env.FAKE_STOP_FILE) { const iv = setInterval(() => { if (require('fs').existsSync(process.env.FAKE_STOP_FILE)) { clearInterval(iv); o.onReceive({ aliveSpeedVehicle: 4, speedVehicleCentreOfGravity: 0 }); } }, 100); }
                 vals.forEach((v, i) => setTimeout(() => o.onReceive(v), 50 + i * 20));
                 return Promise.resolve();
             }

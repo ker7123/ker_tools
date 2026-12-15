@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Offline test of ker-log 1.6.0 and the KER Log app's control client, on a POSIX box:
+// Offline test of ker-log 1.7.0 and the KER Log app's control client, on a POSIX box:
 // fake SOME/IP (fixtures/fake-someip.js), fake grabber, a fake "USB stick" folder, a fake /var/opt.
 //
 //   node test/ker-log.test.js
@@ -29,7 +29,7 @@ const env = Object.assign({}, process.env, {
     KER_LOG_ROOT: path.join(T, 'car'), KER_LOG_MOUNTS: mounts, KER_LOG_CTL: ctlPath, KER_LOG_SYS: sys,
     KER_LOG_SOMEIP: path.join(__dirname, 'fixtures', 'fake-someip.js'), KER_LOG_CATALOG: path.join(__dirname, 'fixtures', 'catalog.json'),
     KER_LOG_GRABBER: path.join(__dirname, 'fixtures', 'fake-grabber.sh'),
-    KER_LOG_CENTER_FIRST: '300', KER_LOG_CENTER_EVERY: '700', KER_LOG_USB_FIRST: '600000' });
+    KER_LOG_DIAG_FAKE: '1', FAKE_STOP_FILE: path.join(T, 'stop'), KER_LOG_DIAG_FIRST: '53248', KER_LOG_DIAG_LAST: '53263', KER_LOG_DIAG_IDLE: '200', KER_LOG_DIAG_GAP: '1', KER_LOG_CENTER_FIRST: '300', KER_LOG_CENTER_EVERY: '700', KER_LOG_USB_FIRST: '600000' });
 const child = spawn(process.execPath, [path.join(ROOT, 'native', 'ker-log', 'ker-log.js')], { env: env, stdio: ['ignore', 'inherit', 'inherit'] });
 const c = new KerLogControl({ ctlPath: ctlPath, retryMs: 200 });
 const until = (fn, ms, what) => new Promise((res, rej) => {
@@ -118,6 +118,20 @@ const logLines = () => fs.readdirSync(path.join(T, 'car', 'logs')).map((n) => fs
     assert.ok(j[0] === 0xff && j[1] === 0xd8 && j[j.length - 2] === 0xff && j[j.length - 1] === 0xd9, 'a JPEG');
     assert.ok(/센터 화면 [2-9]/.test(c.screensText()), c.screensText());
 
+    // 1.7.0: the check by the app's button, then its file goes to the stick with the next copy
+    assert.ok(/모듈 점검/.test(c.diagText()) && /켜기/.test(c.watchText()));
+    c.diagCheck();
+    await until(() => c.status.diag.result, 5000, 'refused while moving');
+    assert.ok(/움직이는 중/.test(c.status.diag.result.text) && !c.diagJob(), c.status.diag.result.text);
+    fs.writeFileSync(path.join(T, 'stop'), '');
+    await new Promise((r) => setTimeout(r, 400));
+    c.diagCheck();
+    await until(() => c.diagJob() === 'check', 5000, 'check runs');
+    assert.ok(/멈추기/.test(c.diagText()));
+    await until(() => c.connected() && !c.diagJob() && c.status.diag.result, 90000, 'check ends');
+    assert.ok(c.status.diag.result.ok && c.status.diag.finished && c.status.diag.watchable === 1, JSON.stringify(c.status.diag));
+    assert.ok(/모듈 점검 끝/.test(c.lastText()), c.lastText());
+
     // plug in the stick
     fs.writeFileSync(mounts, '/dev/sda1 ' + stick + ' vfat rw,relatime 0 0\n');
     await until(() => c.hasUsb(), 5000, 'usb seen');
@@ -133,7 +147,8 @@ const logLines = () => fs.readdirSync(path.join(T, 'car', 'logs')).map((n) => fs
     assert.ok(fs.readdirSync(path.join(base, 'center')).length >= 2);
     assert.strictEqual(fs.readFileSync(path.join(base, 'apps/ambient/ambient.log'), 'utf8'), 'ambient log\n');
     assert.ok(fs.existsSync(path.join(base, 'apps/cluster/status.txt')));
-    assert.ok(/ker-log 1\.6\.0/.test(fs.readFileSync(path.join(base, 'status.txt'), 'utf8')));
+    assert.ok(JSON.parse(fs.readFileSync(path.join(base, 'diag/diag-scan.json'), 'utf8')).scan['60'].found.D001 === '09');
+    assert.ok(/ker-log 1\.7\.0/.test(fs.readFileSync(path.join(base, 'status.txt'), 'utf8')));
 
     // 1.4.0: a log the car has dropped stays on the stick
     fs.writeFileSync(path.join(base, 'logs', 'drive-19990101-000000-01.jsonl'), '{}\n');

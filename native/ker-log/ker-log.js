@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// ker-log 1.6.0: one service for everything we collect from the car, and the only thing that writes to the USB stick.
+// ker-log 1.7.0: one service for everything we collect from the car, and the only thing that writes to the USB stick.
 // Replaces ker-drive-logger (0.6.2), "Drive log -> USB" (ker_drive_log_usb) and "SOME/IP catalog -> USB" (ker-someip-export).
 //
+//  - 1.7.0 diagnostic reads (diag.js): only after the app's button. Service 0x22 (read) and nothing else.
 //  - Drive signals: listens only (subscribes to notifications the car already broadcasts; no method is called,
 //    nothing on the car is set). One JSON line per real change to /var/opt/ker-log/logs (30 MB at most).
 //    CRC / alive counter fields are dropped, so a signal whose only change is its counter is not written again.
@@ -21,7 +22,7 @@ const path = require('path');
 const cp = require('child_process');
 const zlib = require('zlib');
 
-const VERSION = '1.6.0';
+const VERSION = '1.7.0';
 const ROOT = process.env.KER_LOG_ROOT || '/var/opt/ker-log';
 const DATA = path.join(ROOT, 'logs');
 const CENTER = path.join(ROOT, 'center');
@@ -31,6 +32,7 @@ const MOUNTS = process.env.KER_LOG_MOUNTS || '/proc/mounts';
 const CTL = process.env.KER_LOG_CTL || '/dev/shm/ker-log/ctl.sock';
 const GRABBER = process.env.KER_LOG_GRABBER || 'winston-grabber';
 const SYS = process.env.KER_LOG_SYS || '';            // tests: a fake root for /var/opt, /etc, /mnt/dataro
+const DIAGDIR = path.join(ROOT, 'diag');
 const FILE_MAX = 8 * 1024 * 1024;
 const LOG_TOTAL = 30 * 1024 * 1024;
 const CENTER_TOTAL = 30 * 1024 * 1024;
@@ -280,6 +282,7 @@ HOOKS[SUGGEST_SRC] = derived('ACC.suggest', suggestDecode, (d) => { accLive.sugg
 // Event groups: on the 2026-12-02 parked probe (Cluster Redline) every FASuS value that came was in event group 1 and
 // none of group 2 (where the longitudinal guidance is). The counts per group go to the log every 5 min and to the app,
 // so a drive shows at once whether group 2 ever arrives on this car.
+HOOKS['PT.dataDisplayGearboxSecure'] = (v) => { const g = v && v.dummy4; ctx.gear = typeof g === 'number' ? ({ 1: 'P', 2: 'R', 3: 'N', 4: 'D' })[g] || null : g || null; };   // 1.7.0
 const groupOf = {};   // 'Tag.name' -> [groups]
 function groupsOf(entry, n) {
     const f = (entry.fields && entry.fields[n]) || {}, e = (entry.events && entry.events[n]) || {};
@@ -554,6 +557,7 @@ function usbCopy(why) {
             const a = mirror(DATA, path.join(base, 'logs'), /^drive-.*\.jsonl$/, true);
             prune(path.join(base, 'logs'), /^drive-.*\.jsonl$/, USB_LOG_MAX);
             const b = mirror(CENTER, path.join(base, 'center'), /^scr-.*\.jpg$/);
+            mirror(DIAGDIR, path.join(base, 'diag'), /^diag-.*\.json$/);
             const c = copyApps(base);
             writeFile(path.join(base, 'status.txt'), Buffer.from(statusText(), 'utf8'));
             return { a: a, b: b, c: c, old: OLD_DIRS.filter((d) => exists(path.join(mp, d))) };
@@ -645,8 +649,31 @@ function usbCleanOld() {
     } catch (e) { finish('clean', false, 'failed: ' + String(e.stderr || e.message).split('\n')[0]); }
 }
 
+/* ------------------------------------------------------------------ diagnostic reads (1.7.0, diag.js) */
+function diagLink() {   // the head unit's diagnostic transport; made at the first button press, never before
+    if (!someip || !db) return Promise.reject(new Error('SOME/IP 없음'));
+    const I = db.interfaces || db;
+    if (!I[DG.IFACE]) return Promise.reject(new Error('진단 서비스가 카탈로그에 없음'));
+    let cfg;
+    if (process.env.KER_LOG_DIAG_FAKE) cfg = I[DG.IFACE];
+    else {
+        if (!gen) gen = loadGenerator();
+        const one = { proxies: {}, providers: {} };
+        one.proxies[DG.IFACE] = { instances: DG.INST, methods: ['sendTasuRequest'], broadcasts: ['sendTasuResponse'] };
+        const out = gen.generate(db, one); cfg = out[DG.IFACE] || out[Object.keys(out)[0]];
+    }
+    return tick(() => withTimeout(someip.buildProxy(cfg, DG.INST).then((p) => p.init().then(() => p)), 20000, 'init')).then((p) => ({
+        call: (m, params, ms) => tick(() => p.callMethod(m, params, ms)),
+        onEvent: (name, fn) => tick(() => p.subscribe({ name: name, onReceive: fn })).catch((e) => note('diag subscribe: ' + (e && e.message || e)))
+    }));
+}
+const DG = require('./diag');
+const diag = new DG.Diag({ dir: DIAGDIR, log: note, line: (n, v) => line('v', n, v), connect: diagLink, changed: () => {},
+    parked: () => (ctx.gear !== 'P' ? 'P단에서만 할 수 있음 (지금 ' + (ctx.gear || '기어 모름') + ')' : ctx.spd > 0 ? '차가 움직이는 중' : '') });
+
 /* ------------------------------------------------------------------ control socket */
 //   app -> ker-log  {"cmd":"status"} | {"cmd":"copy"} | {"cmd":"full"} | {"cmd":"cleanOld"} | {"cmd":"center","on":true|false}
+//                  | {"cmd":"diagCheck"} (start / stop) | {"cmd":"diagWatch","on":true|false}   (1.7.0)
 //   ker-log -> app  {"ev":"status", ...} on connect, after each command and every 2 s
 const svc = {};   // tag -> 'up' | 'down' | 'off'
 function accStatus() {   // 1.6.0: the decoded ACC for the app (null values = not received / not filled)
@@ -665,7 +692,7 @@ function statusObj() {
         services: { up: up.length, total: tags.length, down: tags.filter((t) => svc[t] !== 'up') },
         logs: sum(dirFiles(DATA, /^drive-.*\.jsonl$/)), center: sum(dirFiles(CENTER, /^scr-.*\.jpg$/)),
         centerAgoSec: centerLastAt ? Math.round((Date.now() - centerLastAt) / 1000) : null, centerNote: centerNote, centerOn: centerOn,
-        limitsMB: { logs: LOG_TOTAL >> 20, center: CENTER_TOTAL >> 20, usbLogs: USB_LOG_MAX >> 20 }, signals: signals, usb: usb, busy: busy, acc: accStatus(),
+        limitsMB: { logs: LOG_TOTAL >> 20, center: CENTER_TOTAL >> 20, usbLogs: USB_LOG_MAX >> 20 }, signals: signals, usb: usb, busy: busy, acc: accStatus(), diag: diag.status(),
         last: last ? Object.assign({ agoSec: Math.round((Date.now() - last.at) / 1000) }, last) : null };
 }
 (function startControl() {
@@ -697,6 +724,8 @@ function statusObj() {
                 if (m.cmd === 'copy') { note('app: copy'); job('copy', () => usbCopy('button')); }
                 else if (m.cmd === 'full') { note('app: full export'); job('full', usbFull); }
                 else if (m.cmd === 'cleanOld') { note('app: remove old folders'); job('clean', usbCleanOld); }
+                else if (m.cmd === 'diagCheck') { if (diag.job) { note('app: diagnostic check stop'); diag.stop(); } else { note('app: diagnostic check'); diag.check(); } sendAll(); }
+                else if (m.cmd === 'diagWatch' && typeof m.on === 'boolean') { note('app: ACC value watch ' + (m.on ? 'on' : 'off')); diag.watch(m.on); sendAll(); }
                 else if (m.cmd === 'center' && typeof m.on === 'boolean') {
                     centerOn = m.on; saveSettings(); centerNote = centerOn ? '' : 'off';
                     note('app: centre screen ' + (centerOn ? 'on' : 'off')); sendAll();

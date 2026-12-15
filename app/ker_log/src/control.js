@@ -236,6 +236,43 @@ class KerLogControl extends EventEmitter {
         return this.status.centerOn ? '센터 화면 캡처 끄기' : '센터 화면 캡처 켜기';
     }
 
+    /* 1.5.0 (ker-log 1.7.0): diagnostic reads. The check runs only in P; pressed again it stops and goes on next time. */
+    diagJob() { return (this.status && this.status.diag && this.status.diag.job) || null; }
+
+    diagCheck() {
+        if (this.connected() && this.diagJob() !== 'watch') {
+            this.ctl.send({ cmd: 'diagCheck' });
+        }
+    }
+
+    diagWatch() {
+        if (this.connected() && this.diagJob() !== 'check') {
+            this.ctl.send({ cmd: 'diagWatch', on: this.diagJob() !== 'watch' });
+        }
+    }
+
+    diagText() {
+        if (this.diagJob() === 'check') {
+            return '모듈 점검 멈추기';
+        }
+        return '모듈 점검 (P단, 읽기만, 약 10~20분)';
+    }
+
+    watchText() { return this.diagJob() === 'watch' ? 'ACC 값 추적 끄기' : 'ACC 값 추적 켜기 (모듈 점검 뒤에)'; }
+
+    /* the last line while a diagnostic job runs, and its result for 10 minutes */
+    diagLine() {
+        const d = this.status && this.status.diag;
+        if (!d) {
+            return null;
+        }
+        if (d.job) {
+            return d.text || '진단 시작 중';
+        }
+        const r = d.result;
+        return r ? `${r.what === 'watch' ? 'ACC 값 추적' : '모듈 점검'} ${r.ok ? '끝' : '안 됨'}: ${r.text}` : null;
+    }
+
     cleanOld() {
         if (!this.canRun() || !this.hasOld()) {
             return;
@@ -323,6 +360,10 @@ class KerLogControl extends EventEmitter {
             return `${JOB_TEXT[job] || '작업 중…'} USB를 빼지 마세요`;
         }
         const l = this.status.last;
+        const d = this.diagLine();
+        if (d && (this.diagJob() || !l || (l.agoSec || 0) * 1000 > this.status.diag.resultAgoMs)) {
+            return d;
+        }
         if (!l) {
             return 'USB 복사 기록 없음 (USB가 있으면 시동 1분 뒤, 10분마다 자동 복사)';
         }

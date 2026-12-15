@@ -264,6 +264,28 @@
      }
     }
    }
+  },
+  "com.harman.infotainment.systemfunctions.tasu.tasu.InternalTasu": {
+   "name": "InternalTasu",
+   "serviceId": 1,
+   "methods": {
+    "sendTasuRequest": {}
+   },
+   "fields": {},
+   "events": {
+    "sendTasuResponse": {}
+   }
+  },
+  "de.bmw.powertrain.Powertrain": {
+   "name": "Powertrain",
+   "serviceId": 2,
+   "fields": {
+    "dataDisplayGearboxSecure": {
+     "notifier": true
+    }
+   },
+   "events": {},
+   "methods": {}
   }
  }
 }

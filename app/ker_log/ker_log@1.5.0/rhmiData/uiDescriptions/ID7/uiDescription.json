@@ -220,6 +220,50 @@
               }
             }
           ]
+        },
+        "34": {
+          "type": "button",
+          "name": "klDiag",
+          "properties": {
+            "Visible": {
+              "value": 1,
+              "type": "UInt"
+            },
+            "Focusable": {
+              "value": 3,
+              "type": "UInt"
+            }
+          },
+          "rows": [
+            {
+              "Text": {
+                "value": "모듈 점검 (P단, 읽기만)",
+                "type": "Text"
+              }
+            }
+          ]
+        },
+        "35": {
+          "type": "button",
+          "name": "klWatch",
+          "properties": {
+            "Visible": {
+              "value": 1,
+              "type": "UInt"
+            },
+            "Focusable": {
+              "value": 3,
+              "type": "UInt"
+            }
+          },
+          "rows": [
+            {
+              "Text": {
+                "value": "ACC 값 추적 켜기",
+                "type": "Text"
+              }
+            }
+          ]
         }
       }
     }
