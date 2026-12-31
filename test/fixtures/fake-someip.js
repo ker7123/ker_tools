@@ -36,6 +36,13 @@ const SCRIPT = {
             displayGapInformation: 2, displayGapChoice: 3, displayRequestSpeed: 1, valueRequestSpeed: 110 }],
     'FASuS.displayForesight': [{ displayOperationTakeOverSuggestionSpeed: 'ANGEBOT_ZUR_ERHOEHUNG_DER_SETZGESCHWINDIGKEIT', displayTakeOverSuggestionSpeed: 1,
         displayValueOffsetSuggestionSpeed: 0, statusISA: 'ISA_AKTIV_MANUELL', displaySpeedForesight: '_120', displaySpeedForesightDistance: 40 }],
+    // 1.8.0: ACC as the HUD shows it: off, on 110, the number goes quiet (kept), 120 with 3 bars, waiting; the speed changes on every message
+    'DisplayDataServer.functionalLibraryData': [[10, 65535, 'LDM_OFF', 0], [11, 65535, 'LDM_OFF', 0], [12, 110, 'LDM_ACTIVE', 2], [13, 65535, 1, 2], [14, 120, 1, 3], [15, 65535, 'LDM_STANDBY', 0]]
+        .map((a) => ({ speed: { kmH: a[0] }, cruiseCtrlSpeedHUD: a[1], ldmSymColor: a[2], statusLimiter: 'STATUS_INACTIVE',
+            activeCruiseControl: { symbolACC: 'LDM_CAR_OFF', barsColorACC: 'LDM_OFF', accBarsHUD: a[3] }, trafficJamAssist: { steeringWheel: 'LDM_OFF', ldmHandsSymbol: 'LDM_HANDS_OFF' } })),
+    // 1.8.0: the HUD menu: one box unticked (bit 12), then nothing, then the mode
+    'KombiIF.statusHUDSelection': [{ mode: 'INDIVIDUAL', configurationHUD: { displayCheckbox: 143363 } }, { mode: 'INDIVIDUAL', configurationHUD: { displayCheckbox: 139267 } },
+        { mode: 'INDIVIDUAL', configurationHUD: { displayCheckbox: 139267 } }, { mode: 'BERUHIGTER_MODUS', configurationHUD: { displayCheckbox: 139267 } }],
     'Powertrain.dataDisplayGearboxSecure': [{ dummy4: 'P' }],
     'Light.Indicators': [{ statusIndicateDirection: 'BEIDE_BLINKER_AUS' }, { statusIndicateDirection: 'BLINKER_LINKS_EIN' }, { statusIndicateDirection: 'BEIDE_BLINKER_AUS' }]
 };

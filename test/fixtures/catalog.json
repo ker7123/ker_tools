@@ -286,6 +286,38 @@
    },
    "events": {},
    "methods": {}
+  },
+  "de.bmw.infotainment.displaydataserver.DisplayDataServer": {
+   "name": "DisplayDataServer",
+   "serviceId": 1400,
+   "fields": {
+    "functionalLibraryData": {
+     "notifier": {
+      "eventgroups": [
+       1
+      ],
+      "id": 32769
+     }
+    }
+   }
+  },
+  "de.bmw.infotainment.KombiIF": {
+   "name": "KombiIF",
+   "serviceId": 46363,
+   "fields": {
+    "statusHUDSelection": {
+     "notifier": {
+      "eventgroups": [
+       1
+      ],
+      "id": 32770
+     }
+    },
+    "hudSelection": {}
+   },
+   "methods": {
+    "hudSelection": {}
+   }
   }
  }
 }

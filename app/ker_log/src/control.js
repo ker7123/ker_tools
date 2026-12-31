@@ -321,6 +321,16 @@ class KerLogControl extends EventEmitter {
         if (!a) {
             return 'ACC ?';
         }
+        /* 1.6.0 (ker-log 1.8.0): ACC as the HUD shows it comes first */
+        const h = a.hud;
+        if (h && h.n) {
+            const st = { on: '켜짐', standby: '대기', off: '꺼짐' }[h.state] || '?';
+            const v = (x) => (x === null || x === undefined ? '-' : x);
+            return `ACC(HUD) ${st} 설정 ${v(h.set)} 막대 ${v(h.bars)}`;
+        }
+        if (!a.n && h) {
+            return `ACC 신호 없음 (HUD ${h.up ? '값 0' : '꺼짐'}, 그룹2 ${a.fasusG2})`;
+        }
         if (!a.n) {
             return a.fasusUp ? `ACC 신호 없음 (그룹2 ${a.fasusG2})` : 'ACC 신호 없음 (FASuS 꺼짐)';
         }
@@ -335,7 +345,7 @@ class KerLogControl extends EventEmitter {
             return ' ';
         }
         const g = this.status.signals || {};
-        return `${this.accText()} · 깜빡이 ${g.turn || 0} · 측후방 ${g.lca || 0} · 오토홀드 ${g.autohold || 0} · 주행모드 ${g.mode || 0} · PDC ${g.pdc || 0} · 토크 ${g.torque || 0} · 보조 ${g.assist || 0}`;
+        return `${this.accText()} · HUD설정 ${g.hud || 0} · 깜빡이 ${g.turn || 0} · 측후방 ${g.lca || 0} · 오토홀드 ${g.autohold || 0} · 주행모드 ${g.mode || 0} · PDC ${g.pdc || 0} · 토크 ${g.torque || 0} · 보조 ${g.assist || 0}`;
     }
 
     usbText() {

@@ -152,3 +152,11 @@ KER Log 앱 신호 줄의 `ACC` 숫자가 +/-를 누를 때 오르는지 보면 
 - 움직이는 동안은 계기판(0x60)만 읽음. 레이더·SAS·카메라·브레이크는 P단 점검에서만.
 - xDrive (idrive7-apps `xdrive.js`, MIT): DSC 0x29 `DBE1` 1 = 켜짐, 0 = 꺼짐. 트랜스퍼 케이스 LMV 0x19 `DB32` 앞축 토크(실제 s16, 자격, 요청 s16, 자격, Nm = 원시값 / 4). 요청 쪽 자격의 끝 바이트 위 두 비트가 모두 1이면 xDrive 꺼짐.
 - 같은 자료에 G01 X3 M40i(DSC 0F2850, LMV 0F29E0)에서 xDrive를 껐다 켠 실측이 있음. 이 도구는 쓰지 않음. 이 차의 번호(`29.F150`, `19.F150`)가 같은지부터 확인.
+
+## 1.8.0 HUD가 보여 주는 ACC, HUD 메뉴 설정값 (2026-12-31, 차에서 미확인)
+- 1.5.0의 카탈로그 검색은 이름으로만 골라서 `de.bmw.infotainment.displaydataserver.DisplayDataServer`(필드 `functionalLibraryData`)를 놓쳤음. 1.8.0부터 이름을 정해 들음.
+- 출처: nhocleopro/bmw-idrive7-apps (`hud_widgets/values.js`, `map_to/watch.js`; 사실만, 코드는 안 가져옴). 시험 차는 X3 G01 LCI, 일반 크루즈.
+  그 차에서 확인된 것: `cruiseCtrlSpeedHUD`(설정 속도, 65535 = 없음, 몇 초만 오고 멈추기도 함), `ldmSymColor`(0 꺼짐, 1 작동, 3 대기).
+  ACC 달린 차에서 확인 안 된 것: `activeCruiseControl.accBarsHUD`·`symbolACC`·`barsColorACC`, `trafficJamAssist.steeringWheel`·`ldmHandsSymbol`. 이름 그대로 기록함.
+- 이 차는 LCI 전 G02라 서비스가 카탈로그에 없거나 값이 안 올 수 있음. 로그의 `DDS: not in the catalog` / `DDS: service …`, `avail` 줄로 구분.
+- HUD 설정: PenguinDukeYDAuto/idrive7-EVAHUD(M440i로 보임)의 실측은 `configurationHUD.displayCheckbox` 143363(비트 0, 1, 12, 13, 17), 비트 0 = HUD 전체 켜기. 나머지 비트의 뜻은 모름 → `HUD.change`로 확인.

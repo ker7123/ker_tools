@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Offline test of ker-log 1.7.0 and the KER Log app's control client, on a POSIX box:
+// Offline test of ker-log 1.8.0 and the KER Log app's control client, on a POSIX box:
 // fake SOME/IP (fixtures/fake-someip.js), fake grabber, a fake "USB stick" folder, a fake /var/opt.
 //
 //   node test/ker-log.test.js
@@ -98,7 +98,18 @@ const logLines = () => fs.readdirSync(path.join(T, 'car', 'logs')).map((n) => fs
     assert.ok(sg.length === 1 && sg[0].v.offer === 'RAISE' && sg[0].v.limit === '_120', 'speed offer decoded');
     await until(() => c.status.acc && c.status.acc.n === 3, 5000, 'acc status');
     assert.ok(c.status.acc.fasusG2 === 3, 'group 2 counted');
-    assert.ok(/ACC 켜짐 설정 110 거리 3 · ▲제안/.test(c.signalsText()), c.signalsText());
+    assert.ok(/^ACC 켜짐 설정 110 거리 3 · ▲제안$/.test(c.accText.call({ status: { acc: Object.assign({}, c.status.acc, { hud: { up: true, n: 0 } }) } })), 'FASuS state while the HUD sends nothing');
+    // 1.8.0: ACC as the HUD shows it - a line per ACC change, not per speed change; the raw value at most every 5 s
+    const ha = L.filter((l) => l.s === 'ACC.hud').map((l) => [l.v.state, l.v.set, l.v.bars]);
+    assert.deepStrictEqual(ha, [['off', null, 0], ['on', 110, 2], ['on', null, 2], ['on', 120, 3], ['standby', null, 0]], 'ACC.hud changes');
+    assert.strictEqual(L.filter((l) => l.s === 'DDS.functionalLibraryData').length, 1, 'raw slowed');
+    assert.ok(L.some((l) => l.k === 'n' && /^DDS2: not in the catalog$/.test(l.v)), 'DDS2 is not taken for DDS');
+    assert.deepStrictEqual([c.status.acc.hud.state, c.status.acc.hud.set, c.status.acc.hud.src], ['standby', 120, 'DDS'], 'set speed kept while waiting');
+    assert.ok(/^ACC\(HUD\) 대기 설정 120 막대 0 · HUD설정 2/.test(c.signalsText()), c.signalsText());
+    assert.ok(/^ACC 신호 없음 \(HUD 값 0, 그룹2 0\)$/.test(c.accText.call({ status: { acc: { n: 0, fasusUp: true, fasusG2: 0, hud: { up: true, n: 0 } } } })), 'nothing came');
+    // 1.8.0: the HUD menu - only what changed, with the bits
+    assert.deepStrictEqual(L.filter((l) => l.s === 'HUD.change').map((l) => l.v), [
+        { 'configurationHUD.displayCheckbox': { was: 143363, now: 139267, on: [], off: [12] } }, { mode: { was: 'INDIVIDUAL', now: 'BERUHIGTER_MODUS' } }], 'HUD.change');
     assert.ok(/^ACC 신호 없음 \(그룹2 0\)/.test(new KerLogControl({ ctlPath: 'x' }).accText.call({ status: { acc: { n: 0, fasusUp: true, fasusG2: 0 } } })), 'no group 2 text');
 
     // centre screen: off by default (1.4.1), the app's button turns it on and it is kept
@@ -148,7 +159,7 @@ const logLines = () => fs.readdirSync(path.join(T, 'car', 'logs')).map((n) => fs
     assert.strictEqual(fs.readFileSync(path.join(base, 'apps/ambient/ambient.log'), 'utf8'), 'ambient log\n');
     assert.ok(fs.existsSync(path.join(base, 'apps/cluster/status.txt')));
     assert.ok(JSON.parse(fs.readFileSync(path.join(base, 'diag/diag-scan.json'), 'utf8')).scan['60'].found.D001 === '09');
-    assert.ok(/ker-log 1\.7\.0/.test(fs.readFileSync(path.join(base, 'status.txt'), 'utf8')));
+    assert.ok(/ker-log 1\.8\.0/.test(fs.readFileSync(path.join(base, 'status.txt'), 'utf8')));
 
     // 1.4.0: a log the car has dropped stays on the stick
     fs.writeFileSync(path.join(base, 'logs', 'drive-19990101-000000-01.jsonl'), '{}\n');
@@ -178,7 +189,8 @@ const logLines = () => fs.readdirSync(path.join(T, 'car', 'logs')).map((n) => fs
     assert.ok(/statusSetSpeed  field\+notify  \d+\/2  \{"setSpeed":110\}/.test(accCat), accCat);
     assert.ok(/setSpeed  method/.test(accCat) && /accMode  field$/m.test(accCat) && /getAccState  method/.test(accCat), accCat);
     assert.ok(!/LaneKeepingAssistant/.test(accCat), 'no unrelated interface');
-    assert.ok(/^ACC 켜짐/.test(c.signalsText()), c.signalsText());
+    assert.ok(/^ACC\(HUD\) 대기/.test(c.signalsText()), c.signalsText());
+    assert.ok(/DisplayDataServer .*tag DDS, up/.test(accCat), accCat);
     ['camera-probe.json', 'diagnostics.txt', 'hmi-files.txt', 'os-release.txt', 'journal/ker-log.txt'].forEach((f) => assert.ok(fs.existsSync(path.join(info, f)), f));
 
     console.log('ker-log test: all OK');

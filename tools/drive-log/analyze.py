@@ -171,6 +171,8 @@ MOMENT_SIGS = [
     ('lane change warning', lambda n: n.startswith('LCA.')),
     ('PDC', lambda n: n in ('PDCFn.statusFunctionActivePDC', 'FASuS.statusPDCStatusFunction')),
     ('camera', lambda n: n.startswith('Cam.')),
+    ('ACC on the HUD', lambda n: n in ('ACC.hud', 'ACC.hud2')),   # ker-log 1.8.0
+    ('HUD setting', lambda n: n == 'HUD.change'),
 ]
 # ker-log 1.5.0 ACC search: Acc.* (found in the catalog by name) plus the ACC signals recorded before
 ACC_KNOWN = ('ADV.assistedDrivingViewFunctionInputIbVip', 'TSD.displayDriverAssistanceLongitudinal',
@@ -522,6 +524,28 @@ def report(sessions, bad, pics, args):
         else:
             grp = [e for e in s.events if e.get('k') == 'n' and e.get('s') == 'FASuS groups']
             L.append('- none logged' + (f' (FASuS per event group, last: {vstr(grp[-1].get("v"), 80)})' if grp else ''))
+
+        # ker-log 1.8.0: ACC as the HUD shows it, and the HUD menu's settings
+        hud = [e for e in s.events if e.get('k') == 'v' and e.get('s') in ('ACC.hud', 'ACC.hud2')]
+        L += ['', f'### ACC on the HUD ({len(hud)} changes, ker-log 1.8.0)', '',
+              'DisplayDataServer: compare `set` and `bars` with the stock HUD (set speed, distance step).', '']
+        if hud:
+            cols = ('state', 'set', 'bars', 'sym', 'car', 'barsColor', 'limiter', 'wheel', 'hands')
+            L += ['| t s | source | ' + ' | '.join(cols) + ' |', '|---' * (len(cols) + 2) + '|']
+            for e in hud[:300]:
+                v = e.get('v') or {}
+                L.append(f'| {e["ts"]:.1f} | {e["s"]} | ' + ' | '.join('' if v.get(c) is None else str(v.get(c)) for c in cols) + ' |')
+        else:
+            L.append('- none logged')
+        sel = [e for e in s.events if e.get('k') == 'v' and e.get('s') == 'HUD.change']
+        L += ['', f'### HUD menu changes ({len(sel)}, ker-log 1.8.0)', '']
+        if sel:
+            L += ['| t s | field | was | now | bits on | bits off |', '|---|---|---|---|---|---|']
+            for e in sel[:200]:
+                for k, c in (e.get('v') or {}).items():
+                    L.append(f'| {e["ts"]:.1f} | {k} | {c.get("was")} | {c.get("now")} | {c.get("on", "")} | {c.get("off", "")} |')
+        else:
+            L.append('- none logged')
 
         lca = lca_events(s)
         L += ['', f'### Lane change warning ({len(lca)} changes)', '']

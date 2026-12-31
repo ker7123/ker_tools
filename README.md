@@ -5,8 +5,8 @@ X4 (G02) MGU / iDrive 7에서 차 데이터를 모으는 도구를 **하나로**
 
 | Store 항목 | 종류 | 하는 일 |
 |---|---|---|
-| **KER Log (drive log + USB)** `ker-log` 1.7.0 | 백그라운드 서비스 | 주행 신호 기록(듣기만 함), 진단 읽기(버튼을 눌렀을 때만), 센터 화면 JPEG(켰을 때만), USB 복사, 차량 정보 내보내기 |
-| **KER Log** `ker_log` 1.5.0 | iDrive 앱 화면 | 상태 보기(ACC 설정 속도·거리 단계 실시간 표시) + 버튼 6개 |
+| **KER Log (drive log + USB)** `ker-log` 1.8.0 | 백그라운드 서비스 | 주행 신호 기록(듣기만 함), 진단 읽기(버튼을 눌렀을 때만), 센터 화면 JPEG(켰을 때만), USB 복사, 차량 정보 내보내기 |
+| **KER Log** `ker_log` 1.6.0 | iDrive 앱 화면 | 상태 보기(ACC 설정 속도·거리 단계 실시간 표시) + 버튼 6개 |
 
 ## 설치 (MGU Store)
 1. Store → Settings → **+ Add source** → `ker7123/ker_tools`, 브랜치 `main`
@@ -45,6 +45,19 @@ ker-log/
 - 측후방(LCA) 이벤트 구독 수정: 이벤트를 속성이 아니라 broadcast로 요청 (예전엔 `Unknown event`로 실패)
 - 속도 판단 수정: 예전엔 속도 대신 카운터 값을 읽어 정차 중에도 "주행 중"으로 봄
 - 계기판 화면 캡처는 뺌 (이 차의 grabber로는 계기판 화면이 없음)
+
+## 1.8.0 (2026-12-31): HUD가 보여 주는 ACC, HUD 메뉴 설정값
+12-15 주행에서 FASuS 그룹 2(아래 1.6.0)는 한 번도 오지 않았음. 이번에는 **계기판·HUD에 보여 줄 값을 모아 보내는 서비스**를 들음 (듣기만 함, 이 차에서 오는지는 미확인).
+- `DisplayDataServer.functionalLibraryData` (있으면 `DisplayDataServer2`도): 바뀔 때마다 `ACC.hud` 한 줄
+  `{state: on / standby / off, set 설정 속도, bars 거리 막대, sym, car, barsColor, limiter, wheel, hands}`. 원본은 속도가 들어 있어 계속 바뀌므로 5초에 한 번(크면 10초에 한 번)
+- `KombiIF.statusHUDSelection` (iDrive의 HUD 표시 항목 설정): 바뀐 칸만 `HUD.change` 한 줄. 숫자는 켜진 비트·꺼진 비트도 같이 적음 → 메뉴에서 항목 하나를 끄면 어느 비트인지 바로 나옴. 차에 쓰지는 않음
+- KER Log 앱 1.6.0: 신호 줄 맨 앞에 `ACC(HUD) 켜짐 설정 110 막대 3`, 그 뒤에 `HUD설정 N`(바뀐 횟수). 하나도 안 오면 `ACC 신호 없음 (HUD 값 0, 그룹2 0)`, 서비스가 없으면 `HUD 꺼짐`
+- `analyze.py`: report.md에 **ACC on the HUD**, **HUD menu changes** 표
+
+### 차에서 할 것
+1. **정차 중**: iDrive HUD 메뉴에서 표시 항목을 **하나씩** 끄고 켜기 (3초쯤 간격, 순서 기억) → `HUD설정` 숫자가 오르는지
+2. **주행 중**: 핸들 버튼으로 ACC 켜기 → 설정 속도 +/- 몇 번 → 거리 단계 한 바퀴 → 끄기 → 재개. 화면 확인은 동승자가 하거나 정차 후에
+3. USB의 `ker-log/` 폴더
 
 ## 1.6.0 (2026-12-15): ACC 설정 속도·거리 단계 해독
 차의 신호 설명(Cluster Redline probe)에서 FASuS `displayDriverAssistenceSystemLongitudinalGuidance`(서비스 0xb50e, 이벤트 0x8002, **이벤트 그룹 2**) 안에

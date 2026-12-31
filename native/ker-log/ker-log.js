@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// ker-log 1.7.0: one service for everything we collect from the car, and the only thing that writes to the USB stick.
+// ker-log 1.8.0: one service for everything we collect from the car, and the only thing that writes to the USB stick.
 // Replaces ker-drive-logger (0.6.2), "Drive log -> USB" (ker_drive_log_usb) and "SOME/IP catalog -> USB" (ker-someip-export).
 //
+//  - 1.8.0: ACC as the HUD shows it (DisplayDataServer) and the HUD menu's settings (KombiIF statusHUDSelection); listens only.
 //  - 1.7.0 diagnostic reads (diag.js): only after the app's button. Service 0x22 (read) and nothing else.
 //  - Drive signals: listens only (subscribes to notifications the car already broadcasts; no method is called,
 //    nothing on the car is set). One JSON line per real change to /var/opt/ker-log/logs (30 MB at most).
@@ -22,7 +23,7 @@ const path = require('path');
 const cp = require('child_process');
 const zlib = require('zlib');
 
-const VERSION = '1.7.0';
+const VERSION = '1.8.0';
 const ROOT = process.env.KER_LOG_ROOT || '/var/opt/ker-log';
 const DATA = path.join(ROOT, 'logs');
 const CENTER = path.join(ROOT, 'center');
@@ -98,7 +99,14 @@ const WANT = [
     { id: 'de.bmw.infotainment.KombiIF', tag: 'KombiIF', names: { statusActiveCCMessage: 'all', statusMenuCCMessage: 'all', statusRangeTankStatus: 10000,
         statusDrivingStyleDisplay: 5000, statusECORange: 5000, statusBordcomputerAverage: 5000,
         // 1.6.0 ECO PRO bonus distance candidate ("ECO range won") and the coasting distance
-        statusECORangeWon: 5000, statusDisplayMileageSailing: 5000 } },
+        statusECORangeWon: 5000, statusDisplayMileageSailing: 5000,
+        // 1.8.0 the HUD menu (iDrive > Head-up display > displayed information): raw here, what changed in HUD.change
+        statusHUDSelection: 500 } },
+    // 1.8.0 what the cluster and the HUD show: set speed, ACC symbol and bars, steering wheel (nhocleopro/bmw-idrive7-apps
+    // reads the set speed and its state here on an X3 G01; facts only, no code taken; not seen on this car yet). It holds the
+    // shown speed too, so the raw value is written every 5 s at most and every ACC change goes to ACC.hud.
+    { id: 'de.bmw.infotainment.displaydataserver.DisplayDataServer', tag: 'DDS', big: true, avail: true, names: { functionalLibraryData: 5000 } },
+    { id: 'de.bmw.infotainment.displaydata.DisplayDataServer2', tag: 'DDS2', big: true, avail: true, names: { functionalLibraryData: 5000 } },
     // 1.1.0 economy candidates (instant km/L, trip average, coasting, recuperation)
     { id: 'de.bmw.infotainment.resetlogic.ResetLogic', tag: 'Reset', names: { currentConsumption: 1000, averageConsumption: 5000, statusCoastingIgr: 'all' } },
     { id: 'de.bmw.infotainment.drivingexcitement.Efficiencytainment', tag: 'Eff', names: { statusPowerRelativRecuperation: 500 } },
@@ -153,7 +161,7 @@ const OBJECT_NS = /^de\.bmw\.(dass|environmentalmodel|infotainment\.fasus)\./;
 // Listens only, as the rest. The hits go to the log ('acc candidates:') and, with the names the car does not notify and
 // the methods (never called), to car-info/acc-catalog.txt in the full export.
 const ACC_IF_RE = [/Longitudinal(?!Acceleration)|Cruise|SpeedControl|DistanceControl|Tempomat|SpeedLimitAssist|SpeedLimitInfo|HeadUp|SetSpeed|DesiredSpeed/i,
-    /ACC(?![a-z])|Acc(?=[A-Z_0-9]|$)|HUD|DCC/];
+    /ACC(?![a-z])|Acc(?=[A-Z_0-9]|$)|HUD|DCC/, /^DisplayDataServer/];
 const ACC_NAME_RE = [/Longitudinal(?!Acceleration)|Cruise|SetSpeed|SpeedSet|DesiredSpeed|TargetSpeed|WishSpeed|Wunschgeschw|Sollgeschw|Tempomat|DistanceLevel|DistanceStep|DistanceStage|TimeGap|Zeitluecke|Abstandsstufe|FollowDistance|SpeedLimitAssist|SpeedLimitInfo|SpeedAdopt|SpeedTakeover|Uebernahme|SteeringWheelButton|Lenkradtaste/i,
     /ACC(?![a-z])|Acc(?=[A-Z_0-9]|$)|^acc(?=[A-Z_0-9]|$)|DCC|MFL/];
 const accIf = (short) => ACC_IF_RE.some((r) => r.test(short));
@@ -228,7 +236,7 @@ function accCatalog() {
     return out.join('\n') + '\n';
 }
 // the counts the app shows (status line "signals")
-const KEY_SIGNALS = { acc: /^(ACC\.state$|Acc\.|ADV\.|FASuS\.displayDriverAssistenceSystemLongitudinalGuidance$|TSD\.displayDriverAssistanceLongitudinal$)/, turn: /^Light\.Indicators$/, lca: /^LCA\./, autohold: /^VSM\.StandStillFunction$/, mode: /^FES\.statusFESVehicleDynamicSwitchHMI$/,
+const KEY_SIGNALS = { hud: /^HUD\.change$/, acc: /^(ACC\.(state|hud2?)$|Acc\.|ADV\.|FASuS\.displayDriverAssistenceSystemLongitudinalGuidance$|TSD\.displayDriverAssistanceLongitudinal$)/, turn: /^Light\.Indicators$/, lca: /^LCA\./, autohold: /^VSM\.StandStillFunction$/, mode: /^FES\.statusFESVehicleDynamicSwitchHMI$/,
     pdc: /^(PDC|FASuS\.statusPDC)/, cam: /^Cam\./, objects: /^Obj\./, torque: /^FES\.statusActualValueTorque2$/, assist: /^(FASuS\.display|Lane\.|X\.)/ };
 
 // 1.6.0 ACC decode. The car's own description of FASuS displayDriverAssistenceSystemLongitudinalGuidance (0xb50e event
@@ -279,6 +287,58 @@ function derived(name, fn, store) {   // a decoder fed every received value; wri
 const HOOKS = {};
 HOOKS[ACC_SRC] = derived('ACC.state', accDecode, (d) => { accLive.n++; accLive.state = d; accLive.at = Date.now(); });
 HOOKS[SUGGEST_SRC] = derived('ACC.suggest', suggestDecode, (d) => { accLive.suggest = d; accLive.sugAt = Date.now(); });
+// 1.8.0 ACC as the HUD shows it. ldmSymColor is the set speed's symbol (off / active / standby ...); cruiseCtrlSpeedHUD the
+// set speed, 65535 = none. On the X3 the number came for some seconds only and the symbol stayed, so the live state
+// keeps the last number while the symbol is on; the log has what came. The names of the bars and the steering wheel are
+// not checked on a car with ACC: kept as they come.
+const E_SYM = { 0: 'LDM_OFF', 1: 'LDM_ACTIVE', 2: 'LDM_UEBERTRETEN', 3: 'LDM_STANDBY', 4: 'LDM_CRITICAL', 5: 'LDM_BRAKE_ONLY' };
+const SYM_STATE = { LDM_OFF: 'off', LDM_STANDBY: 'standby', LDM_ACTIVE: 'on', LDM_UEBERTRETEN: 'on', LDM_CRITICAL: 'on', LDM_BRAKE_ONLY: 'on' };
+function some(v) { return v === undefined ? null : v; }
+function hudAccDecode(v) {
+    if (!v || typeof v !== 'object') return null;
+    const acc = v.activeCruiseControl || {}, tja = v.trafficJamAssist || {}, sym = en(v.ldmSymColor, E_SYM), sp = v.cruiseCtrlSpeedHUD;
+    if (sym === null && sp === undefined && !v.activeCruiseControl) return null;
+    return { state: SYM_STATE[sym] || null, set: typeof sp === 'number' && sp > 0 && sp < 400 ? sp : null, sym: sym, bars: some(acc.accBarsHUD),
+        barsColor: some(acc.barsColorACC), car: some(acc.symbolACC), limiter: some(v.statusLimiter), wheel: some(tja.steeringWheel), hands: some(tja.ldmHandsSymbol) };
+}
+const hudAcc = {};   // tag -> { n, at, state, set (kept) }
+['DDS', 'DDS2'].forEach((tag, i) => {
+    const h = hudAcc[tag] = { n: 0, at: 0, state: null, set: null };
+    HOOKS[tag + '.functionalLibraryData'] = derived('ACC.hud' + (i ? '2' : ''), hudAccDecode, (d) => {
+        h.n++; h.at = Date.now(); h.state = d;
+        if (d.set !== null) h.set = d.set; else if (d.state !== 'on' && d.state !== 'standby') h.set = null;
+    });
+});
+function hudAccStatus() {   // the source with ACC on or waiting, else the first that sends
+    const l = ['DDS', 'DDS2'], up = l.some((t) => svc[t] === 'up'), got = l.filter((t) => hudAcc[t].n);
+    const t = got.find((x) => /^(on|standby)$/.test(hudAcc[x].state.state)) || got[0], h = t && hudAcc[t];
+    return h ? { up: up, n: h.n, src: t, state: h.state.state, set: h.set, bars: h.state.bars } : { up: up, n: 0 };
+}
+// 1.8.0 HUD settings: one line per change with only the fields that changed; numbers also as the bits that went on / off
+// (the menu's check boxes are bits), so ticking one item in the menu names its bit. Never written to the car.
+function flat(v, pre, out) {
+    Object.keys(v).forEach((k) => { const x = v[k]; if (x && typeof x === 'object') flat(x, pre + k + '.', out); else out[pre + k] = x; });
+    return out;
+}
+function bitsOf(n) { const out = []; for (let i = 0; n >= 1 && i < 53; i++) { if (n % 2) out.push(i); n = Math.floor(n / 2); } return out; }
+let hudSel = null;
+HOOKS['KombiIF.statusHUDSelection'] = (v) => {
+    if (!v || typeof v !== 'object') return;
+    const now = flat(v, '', {}), was = hudSel, ch = {}; hudSel = now;
+    if (!was) return;   // the first value: the raw line has it
+    Object.keys(Object.assign({}, was, now)).forEach((k) => {
+        const a = some(was[k]), b = some(now[k]); if (a === b) return;
+        ch[k] = { was: a, now: b };
+        if (Number.isInteger(a) && Number.isInteger(b) && a >= 0 && b >= 0) {
+            const x = bitsOf(a), y = bitsOf(b);
+            ch[k].on = y.filter((i) => x.indexOf(i) < 0); ch[k].off = x.filter((i) => y.indexOf(i) < 0);
+        }
+    });
+    if (!Object.keys(ch).length) return;
+    line('v', 'HUD.change', ch);
+    const st = stats['HUD.change'] || (stats['HUD.change'] = { n: 0, logged: 0, last: null });
+    st.n++; st.logged++; st.last = JSON.stringify(ch);
+};
 // Event groups: on the 2026-12-02 parked probe (Cluster Redline) every FASuS value that came was in event group 1 and
 // none of group 2 (where the longitudinal guidance is). The counts per group go to the log every 5 min and to the app,
 // so a drive shows at once whether group 2 ever arrives on this car.
@@ -680,7 +740,7 @@ function accStatus() {   // 1.6.0: the decoded ACC for the app (null values = no
     const s = accLive.state, g = groupCounts('FASuS');
     return { n: accLive.n, agoSec: accLive.at ? Math.round((Date.now() - accLive.at) / 1000) : null,
         on: s ? s.on : null, fn: s ? s.fn : null, set: s ? s.set : null, gap: s ? s.gap : null,
-        offer: accLive.suggest ? accLive.suggest.offer : null, fasusUp: svc.FASuS === 'up', fasusG1: g['1'] || 0, fasusG2: g['2'] || 0 };
+        offer: accLive.suggest ? accLive.suggest.offer : null, fasusUp: svc.FASuS === 'up', fasusG1: g['1'] || 0, fasusG2: g['2'] || 0, hud: hudAccStatus() };
 }
 function statusObj() {
     const sum = (a) => ({ n: a.length, bytes: a.reduce((x, f) => x + f.size, 0) });
