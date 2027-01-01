@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// ker-log 1.8.0: one service for everything we collect from the car, and the only thing that writes to the USB stick.
+// ker-log 1.9.0: one service for everything we collect from the car, and the only thing that writes to the USB stick.
 // Replaces ker-drive-logger (0.6.2), "Drive log -> USB" (ker_drive_log_usb) and "SOME/IP catalog -> USB" (ker-someip-export).
 //
+//  - 1.9.0: navigation guidance (BMW's Guidance service, the Android Auto / CarPlay guidance flags); while a phone map guides,
+//    the centre screen (if turned on) is taken every 4 s, to put the signals next to the picture. Listens only.
 //  - 1.8.0: ACC as the HUD shows it (DisplayDataServer) and the HUD menu's settings (KombiIF statusHUDSelection); listens only.
 //  - 1.7.0 diagnostic reads (diag.js): only after the app's button. Service 0x22 (read) and nothing else.
 //  - Drive signals: listens only (subscribes to notifications the car already broadcasts; no method is called,
@@ -23,7 +25,7 @@ const path = require('path');
 const cp = require('child_process');
 const zlib = require('zlib');
 
-const VERSION = '1.8.0';
+const VERSION = '1.9.0';
 const ROOT = process.env.KER_LOG_ROOT || '/var/opt/ker-log';
 const DATA = path.join(ROOT, 'logs');
 const CENTER = path.join(ROOT, 'center');
@@ -36,8 +38,9 @@ const SYS = process.env.KER_LOG_SYS || '';            // tests: a fake root for 
 const DIAGDIR = path.join(ROOT, 'diag');
 const FILE_MAX = 8 * 1024 * 1024;
 const LOG_TOTAL = 30 * 1024 * 1024;
-const CENTER_TOTAL = 30 * 1024 * 1024;
+const CENTER_TOTAL = 60 * 1024 * 1024;   // 1.9.0: 30 -> 60, about 40 minutes of guidance
 const CENTER_EVERY_MS = +process.env.KER_LOG_CENTER_EVERY || 10000;
+const CENTER_GUIDE_MS = Math.min(CENTER_EVERY_MS, +process.env.KER_LOG_CENTER_GUIDE || 4000);   // 1.9.0: while a phone map guides
 const CENTER_FIRST_MS = +process.env.KER_LOG_CENTER_FIRST || 30000;
 const JPEG_QUALITY = 75;
 const SETTINGS = path.join(ROOT, 'settings.json');
@@ -57,6 +60,9 @@ const RETRY_MS = 60000;
 const SUMMARY_MS = 60000;
 const USB_DIR = 'ker-log';
 const OLD_DIRS = ['ker-drive-log', 'mgu-export'];
+
+const NAV_ID = 'de.bmw.infotainment.navigation.guiding.Guidance', AA_ID = 'de.bmw.infotainment.sdi.aap.androidautoprojectedmanager.AndroidAutoProjectedManager';
+const NAV_PRIVATE = /Destination|Address|Favou?rite|Home|Contact|Phone|Waypoint|Position|Coordinate|Search|History|Speech/i;
 
 // What to record. 'all' = every change; a number = at most one line per that many ms (chatty signals).
 // A name the car's description lacks is skipped (and noted). Car-checked on 2026-12-11 unless marked.
@@ -107,6 +113,10 @@ const WANT = [
     // shown speed too, so the raw value is written every 5 s at most and every ACC change goes to ACC.hud.
     { id: 'de.bmw.infotainment.displaydataserver.DisplayDataServer', tag: 'DDS', big: true, avail: true, names: { functionalLibraryData: 5000 } },
     { id: 'de.bmw.infotainment.displaydata.DisplayDataServer2', tag: 'DDS2', big: true, avail: true, names: { functionalLibraryData: 5000 } },
+    // 1.9.0 navigation guidance for the HUD: BMW's own guidance (next turn and its distance, lanes, road). Whether it is filled
+    // while Android Auto (Naver) guides is what this is for. Names that look like places or addresses are left out.
+    { id: NAV_ID, tag: 'Nav', all: 500, skip: NAV_PRIVATE, avail: true, names: {} },
+    { id: AA_ID, tag: 'AA', avail: true, names: { isVideoStreaming: 'all', projectedGuidanceActive: 'all', projectedGuidanceMetadataAvailable: 'all' } },
     // 1.1.0 economy candidates (instant km/L, trip average, coasting, recuperation)
     { id: 'de.bmw.infotainment.resetlogic.ResetLogic', tag: 'Reset', names: { currentConsumption: 1000, averageConsumption: 5000, statusCoastingIgr: 'all' } },
     { id: 'de.bmw.infotainment.drivingexcitement.Efficiencytainment', tag: 'Eff', names: { statusPowerRelativRecuperation: 500 } },
@@ -168,12 +178,16 @@ const accIf = (short) => ACC_IF_RE.some((r) => r.test(short));
 const accName = (n) => ACC_NAME_RE.some((r) => r.test(n));
 const ACC_EVERY_MS = 1000, ACC_NAME_MS = 500, ACC_BIG = 4096, ACC_BIG_MS = 10000;
 const accFound = [];   // [{ id, tag, how: 'whole' | 'names', names: [...] }]
+// 1.9.0 guidance search: other navigation / phone projection interfaces whose notified names look like turn guidance
+const NAV_NS = /^de\.bmw\.infotainment\.(navigation|sdi)\./i;
+const NAV_RE = /Guid|Man(o?eu)ver|TurnByTurn|LaneInfo|Intersection|ProjectedNav|Dart(?![a-z])/i;
+const NAV_EVERY_MS = 1000;
 function notified(entry) {
     return Object.keys(entry.fields || {}).filter((n) => entry.fields[n] && entry.fields[n].notifier).concat(Object.keys(entry.events || {}));
 }
 function discover() {
     if (!db) return;
-    const I = db.interfaces || db, have = new Set(WANT.map((w) => w.id)), found = [], objs = [], accs = [];
+    const I = db.interfaces || db, have = new Set(WANT.map((w) => w.id)), found = [], objs = [], accs = [], navs = [];
     // ACC names inside the interfaces already listed above (TSD, KombiIF, CDS ...): added to them
     WANT.forEach((w) => {
         const e = I[w.id]; if (!e || w.all) return;
@@ -185,6 +199,15 @@ function discover() {
     Object.keys(I).forEach((id) => {
         if (have.has(id)) return;
         const short = id.split('.').pop();
+        if (NAV_NS.test(id)) {
+            const whole = NAV_RE.test(short), hits = notified(I[id]).filter((n) => (whole || NAV_RE.test(n)) && !NAV_PRIVATE.test(n));
+            if (hits.length) {
+                const tag = 'Nav.' + short, names = {};
+                hits.forEach((n) => { names[n] = NAV_EVERY_MS; });
+                WANT.push({ id: id, tag: tag, big: true, avail: true, names: names }); have.add(id); navs.push(tag + '(' + hits.join(',') + ')');
+                return;
+            }
+        }
         if (accIf(short)) {
             const tag = 'Acc.' + short;
             WANT.push({ id: id, tag: tag, all: ACC_EVERY_MS, big: true, avail: true, names: {} }); have.add(id);
@@ -210,6 +233,7 @@ function discover() {
     note('assist candidates: ' + (found.length ? found.join(', ') : 'none'));
     note('object candidates: ' + (objs.length ? objs.join(', ') : 'none'));
     note('acc candidates: ' + (accs.length ? accs.join(', ') : 'none'));
+    note('guidance candidates: ' + (navs.length ? navs.join(', ') : 'none'));
 }
 // 1.5.0: the catalog's ACC-looking interfaces and names, for car-info/acc-catalog.txt (with what was received so far)
 function accCatalog() {
@@ -339,6 +363,8 @@ HOOKS['KombiIF.statusHUDSelection'] = (v) => {
     const st = stats['HUD.change'] || (stats['HUD.change'] = { n: 0, logged: 0, last: null });
     st.n++; st.logged++; st.last = JSON.stringify(ch);
 };
+// 1.9.0: does a phone map guide right now? (the centre screen is taken more often then)
+HOOKS['AA.projectedGuidanceActive'] = (v) => { const x = v && typeof v === 'object' ? v.projectedGuidanceActive : v; ctx.guiding = x === true || x === 1 || x === 'true'; };
 // Event groups: on the 2026-12-02 parked probe (Cluster Redline) every FASuS value that came was in event group 1 and
 // none of group 2 (where the longitudinal guidance is). The counts per group go to the log every 5 min and to the app,
 // so a drive shows at once whether group 2 ever arrives on this car.
@@ -417,7 +443,7 @@ function flush() {
     try { fs.appendFileSync(file, s); fileSize += Buffer.byteLength(s); } catch (e) {}
     if (fileSize > FILE_MAX) newFile();
 }
-const ctx = { spd: null };
+const ctx = { spd: null, guiding: false };
 function line(kind, s, v, extra) {
     const o = { t: Date.now() - sessionT0, k: kind, s: s };
     if (v !== undefined) o.v = v;
@@ -539,7 +565,9 @@ function centerShot() {
 }
 // leftovers of an interrupted encode
 try { fs.readdirSync(CENTER).filter((n) => /\.part$|^\.scr/.test(n)).forEach((n) => fs.unlinkSync(path.join(CENTER, n))); } catch (e) {}
-setTimeout(() => { centerShot(); setInterval(centerShot, CENTER_EVERY_MS); }, CENTER_FIRST_MS);
+let centerAskedAt = 0;
+function centerTick() { if (Date.now() - centerAskedAt < (ctx.guiding ? CENTER_GUIDE_MS : CENTER_EVERY_MS) - 20) return; centerAskedAt = Date.now(); centerShot(); }
+setTimeout(() => { centerTick(); setInterval(centerTick, Math.min(1000, CENTER_GUIDE_MS)); }, CENTER_FIRST_MS);
 
 /* ------------------------------------------------------------------ USB */
 function usbSticks() {
@@ -867,7 +895,7 @@ function start(w, tries) {
         let cfg; try { cfg = ways[i][1](); } catch (e) { if (!tries) note(w.tag + ' ' + ways[i][0] + ' config: ' + e.message); tryWay(i + 1); return; }
         tick(() => withTimeout(someip.buildProxy(cfg, w.inst).then((p) => p.init().then(() => p)), 20000, 'init')).then((p) => {
             line('up', w.tag, ways[i][0]);
-            try { p.subscribeToAvailability((a) => { svc[w.tag] = a ? 'up' : 'down'; line('avail', w.tag, !!a); }); } catch (e) {}
+            try { p.subscribeToAvailability((a) => { svc[w.tag] = a ? 'up' : 'down'; if (w.tag === 'AA' && !a) ctx.guiding = false; line('avail', w.tag, !!a); }); } catch (e) {}
             names.forEach((n) => {
                 groupOf[w.tag + '.' + n] = groupsOf(entry, n);
                 const rec = recorder(w.tag + '.' + n, w.names[n], w.big);

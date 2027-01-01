@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Offline test of ker-log 1.8.0 and the KER Log app's control client, on a POSIX box:
+// Offline test of ker-log 1.9.0 and the KER Log app's control client, on a POSIX box:
 // fake SOME/IP (fixtures/fake-someip.js), fake grabber, a fake "USB stick" folder, a fake /var/opt.
 //
 //   node test/ker-log.test.js
@@ -29,7 +29,7 @@ const env = Object.assign({}, process.env, {
     KER_LOG_ROOT: path.join(T, 'car'), KER_LOG_MOUNTS: mounts, KER_LOG_CTL: ctlPath, KER_LOG_SYS: sys,
     KER_LOG_SOMEIP: path.join(__dirname, 'fixtures', 'fake-someip.js'), KER_LOG_CATALOG: path.join(__dirname, 'fixtures', 'catalog.json'),
     KER_LOG_GRABBER: path.join(__dirname, 'fixtures', 'fake-grabber.sh'),
-    KER_LOG_DIAG_FAKE: '1', FAKE_STOP_FILE: path.join(T, 'stop'), KER_LOG_DIAG_FIRST: '53248', KER_LOG_DIAG_LAST: '53263', KER_LOG_DIAG_IDLE: '200', KER_LOG_DIAG_GAP: '1', KER_LOG_CENTER_FIRST: '300', KER_LOG_CENTER_EVERY: '700', KER_LOG_USB_FIRST: '600000' });
+    KER_LOG_DIAG_FAKE: '1', FAKE_STOP_FILE: path.join(T, 'stop'), KER_LOG_DIAG_FIRST: '53248', KER_LOG_DIAG_LAST: '53263', KER_LOG_DIAG_IDLE: '200', KER_LOG_DIAG_GAP: '1', KER_LOG_CENTER_FIRST: '300', KER_LOG_CENTER_EVERY: '60000', KER_LOG_CENTER_GUIDE: '700', KER_LOG_USB_FIRST: '600000' });
 const child = spawn(process.execPath, [path.join(ROOT, 'native', 'ker-log', 'ker-log.js')], { env: env, stdio: ['ignore', 'inherit', 'inherit'] });
 const c = new KerLogControl({ ctlPath: ctlPath, retryMs: 200 });
 const until = (fn, ms, what) => new Promise((res, rej) => {
@@ -112,6 +112,12 @@ const logLines = () => fs.readdirSync(path.join(T, 'car', 'logs')).map((n) => fs
         { 'configurationHUD.displayCheckbox': { was: 143363, now: 139267, on: [], off: [12] } }, { mode: { was: 'INDIVIDUAL', now: 'BERUHIGTER_MODUS' } }], 'HUD.change');
     assert.ok(/^ACC 신호 없음 \(그룹2 0\)/.test(new KerLogControl({ ctlPath: 'x' }).accText.call({ status: { acc: { n: 0, fasusUp: true, fasusG2: 0 } } })), 'no group 2 text');
 
+    // 1.9.0: guidance - BMW's service and a searched one, places left out; the fake phone map guides, so screens come every 700 ms, not 60 s
+    assert.strictEqual(L.filter((l) => l.s === 'Nav.nextIntersection').length, 1, 'next turn recorded once per change');
+    assert.ok(L.some((l) => l.s === 'Nav.conclusiveDart') && L.some((l) => l.s === 'Nav.RouteHelper.laneInfo'), 'guidance recorded');
+    assert.deepStrictEqual(L.filter((l) => l.s === 'AA.projectedGuidanceActive').map((l) => l.v), [false, true], 'AA guidance flag');
+    assert.ok(!L.some((l) => JSON.stringify(l).indexOf('secret') >= 0 || /Speech|RouteHelper\.other/.test(l.s || '')), 'places, speech and the rest not recorded');
+
     // centre screen: off by default (1.4.1), the app's button turns it on and it is kept
     await new Promise((r) => setTimeout(r, 1500));
     assert.strictEqual(c.status.centerOn, false);
@@ -159,7 +165,7 @@ const logLines = () => fs.readdirSync(path.join(T, 'car', 'logs')).map((n) => fs
     assert.strictEqual(fs.readFileSync(path.join(base, 'apps/ambient/ambient.log'), 'utf8'), 'ambient log\n');
     assert.ok(fs.existsSync(path.join(base, 'apps/cluster/status.txt')));
     assert.ok(JSON.parse(fs.readFileSync(path.join(base, 'diag/diag-scan.json'), 'utf8')).scan['60'].found.D001 === '09');
-    assert.ok(/ker-log 1\.8\.0/.test(fs.readFileSync(path.join(base, 'status.txt'), 'utf8')));
+    assert.ok(/ker-log 1\.9\.0/.test(fs.readFileSync(path.join(base, 'status.txt'), 'utf8')));
 
     // 1.4.0: a log the car has dropped stays on the stick
     fs.writeFileSync(path.join(base, 'logs', 'drive-19990101-000000-01.jsonl'), '{}\n');

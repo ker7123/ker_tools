@@ -43,6 +43,11 @@ const SCRIPT = {
     // 1.8.0: the HUD menu: one box unticked (bit 12), then nothing, then the mode
     'KombiIF.statusHUDSelection': [{ mode: 'INDIVIDUAL', configurationHUD: { displayCheckbox: 143363 } }, { mode: 'INDIVIDUAL', configurationHUD: { displayCheckbox: 139267 } },
         { mode: 'INDIVIDUAL', configurationHUD: { displayCheckbox: 139267 } }, { mode: 'BERUHIGTER_MODUS', configurationHUD: { displayCheckbox: 139267 } }],
+    // 1.9.0: guidance
+    'Guidance.nextIntersection': [{ distance: '300', unit: 'METER', rawDistance: 300 }, { distance: '300', unit: 'METER', rawDistance: 300 }],
+    'Guidance.conclusiveDart': [{ maneuver: 'intersection' }], 'Guidance.destinationAddress': ['secret'],
+    'AndroidAutoProjectedManager.projectedGuidanceActive': [false, true], 'AndroidAutoProjectedManager.projectedSpeechActive': [true],
+    'RouteHelper.laneInfo': [{ lanes: 3 }], 'RouteHelper.guidanceDestination': ['secret'], 'RouteHelper.other': [1],
     'Powertrain.dataDisplayGearboxSecure': [{ dummy4: 'P' }],
     'Light.Indicators': [{ statusIndicateDirection: 'BEIDE_BLINKER_AUS' }, { statusIndicateDirection: 'BLINKER_LINKS_EIN' }, { statusIndicateDirection: 'BEIDE_BLINKER_AUS' }]
 };

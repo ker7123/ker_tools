@@ -318,6 +318,88 @@
    "methods": {
     "hudSelection": {}
    }
+  },
+  "de.bmw.infotainment.navigation.guiding.Guidance": {
+   "name": "Guidance",
+   "serviceId": 4001,
+   "fields": {
+    "nextIntersection": {
+     "notifier": {
+      "eventgroups": [
+       1
+      ],
+      "id": 32769
+     }
+    },
+    "conclusiveDart": {
+     "notifier": {
+      "eventgroups": [
+       1
+      ],
+      "id": 32770
+     }
+    },
+    "destinationAddress": {
+     "notifier": {
+      "eventgroups": [
+       1
+      ],
+      "id": 32771
+     }
+    }
+   }
+  },
+  "de.bmw.infotainment.sdi.aap.androidautoprojectedmanager.AndroidAutoProjectedManager": {
+   "name": "AndroidAutoProjectedManager",
+   "serviceId": 64371,
+   "fields": {
+    "projectedGuidanceActive": {
+     "notifier": {
+      "eventgroups": [
+       1
+      ],
+      "id": 32769
+     }
+    },
+    "projectedSpeechActive": {
+     "notifier": {
+      "eventgroups": [
+       1
+      ],
+      "id": 32770
+     }
+    }
+   }
+  },
+  "de.bmw.infotainment.navigation.misc.RouteHelper": {
+   "name": "RouteHelper",
+   "serviceId": 4002,
+   "fields": {
+    "laneInfo": {
+     "notifier": {
+      "eventgroups": [
+       1
+      ],
+      "id": 32769
+     }
+    },
+    "guidanceDestination": {
+     "notifier": {
+      "eventgroups": [
+       1
+      ],
+      "id": 32770
+     }
+    },
+    "other": {
+     "notifier": {
+      "eventgroups": [
+       1
+      ],
+      "id": 32771
+     }
+    }
+   }
   }
  }
 }

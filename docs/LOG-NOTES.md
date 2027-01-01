@@ -160,3 +160,7 @@ KER Log 앱 신호 줄의 `ACC` 숫자가 +/-를 누를 때 오르는지 보면 
   ACC 달린 차에서 확인 안 된 것: `activeCruiseControl.accBarsHUD`·`symbolACC`·`barsColorACC`, `trafficJamAssist.steeringWheel`·`ldmHandsSymbol`. 이름 그대로 기록함.
 - 이 차는 LCI 전 G02라 서비스가 카탈로그에 없거나 값이 안 올 수 있음. 로그의 `DDS: not in the catalog` / `DDS: service …`, `avail` 줄로 구분.
 - HUD 설정: PenguinDukeYDAuto/idrive7-EVAHUD(M440i로 보임)의 실측은 `configurationHUD.displayCheckbox` 143363(비트 0, 1, 12, 13, 17), 비트 0 = HUD 전체 켜기. 나머지 비트의 뜻은 모름 → `HUD.change`로 확인.
+
+## 1.9.0 길안내 신호 (2027-01-01, 차에서 미확인)
+- 근거: james10424/idrive7-custom `docs/HUD_SLOTS.md`. `de.bmw.infotainment.navigation.guiding.Guidance`(`Main_Instance`)에 `nextIntersection`(distance, unit, rawDistance), `conclusiveDart`(maneuver), `currentLaneGuiding`, `currentRoad`. 그 문서도 차가 실제로 채우는지는 확인하지 않았고, 안드로이드 오토 얘기는 없음.
+- 판정: 로그에서 `AA.projectedGuidanceActive`가 true인 동안 `Nav.nextIntersection`·`Nav.conclusiveDart`가 바뀌고 같은 시각의 센터 화면(`scr` 줄)과 맞으면 신호로 길안내를 그림. 안 오면 센터 화면 읽기로 감.
