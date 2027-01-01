@@ -614,6 +614,7 @@ const APP_FILES = [
     ['/var/opt/ker-ambient/results.txt', 'ambient/results.txt'], ['/var/opt/ker-ambient/config.json', 'ambient/config.json'],
     ['/var/opt/ker-cluster/status.txt', 'cluster/status.txt'], ['/var/opt/ker-cluster/log/cluster.log', 'cluster/cluster.log'],
     ['/var/opt/ker-cluster/log/cluster.log.1', 'cluster/cluster.log.1'],
+    ['/var/opt/ker-hud/log/hud.log', 'hud/hud.log'], ['/var/opt/ker-hud/log/hud.log.1', 'hud/hud.log.1'],   // 1.9.0
     ['/var/opt/ker-aa-map/mirror.log', 'aa-map/mirror.log'], ['/var/opt/ker-aa-map/mirror.log.1', 'aa-map/mirror.log.1'],
     ['/var/opt/ker-aa-map/user-region.json', 'aa-map/user-region.json']
 ];
