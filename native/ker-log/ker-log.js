@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// ker-log 1.9.0: one service for everything we collect from the car, and the only thing that writes to the USB stick.
+// ker-log 1.10.0: one service for everything we collect from the car, and the only thing that writes to the USB stick.
 // Replaces ker-drive-logger (0.6.2), "Drive log -> USB" (ker_drive_log_usb) and "SOME/IP catalog -> USB" (ker-someip-export).
 //
+//  - 1.10.0: the front camera's traffic lights (each light by itself, TLight.light), the combined speed limit, rain, weather,
+//    tyre pressures; whether the car's position arrives (never the position itself)
 //  - 1.9.0: navigation guidance (BMW's Guidance service, the Android Auto / CarPlay guidance flags); while a phone map guides,
 //    the centre screen (if turned on) is taken every 4 s, to put the signals next to the picture. Listens only.
 //  - 1.8.0: ACC as the HUD shows it (DisplayDataServer) and the HUD menu's settings (KombiIF statusHUDSelection); listens only.
@@ -25,7 +27,7 @@ const path = require('path');
 const cp = require('child_process');
 const zlib = require('zlib');
 
-const VERSION = '1.9.0';
+const VERSION = '1.10.0';
 const ROOT = process.env.KER_LOG_ROOT || '/var/opt/ker-log';
 const DATA = path.join(ROOT, 'logs');
 const CENTER = path.join(ROOT, 'center');
@@ -128,11 +130,22 @@ const WANT = [
     { id: 'de.bmw.body.drivinglight.LightswitchOperation', tag: 'LightSw', names: { foglightFront: 'all', foglightRear: 'all', mainLightswitchState: 'all',
         highBeam: 'all', highBeamAssistant: 'all', headlightFlasher: 'all', statusHighBeamAssistant: 'all' } },
     { id: 'de.bmw.dass.BeltContactSeatOccupancy', tag: 'Belt', names: { StatusBeltContactSeatOccupying: 'all', StatusActivationSeatbeltReminder: 'all' } },
-    { id: 'de.bmw.infotainment.vehicle.TPMS', tag: 'TPMS', names: { statusTyresStatus: 'all', statusTyreState: 'all' } },
+    { id: 'de.bmw.infotainment.vehicle.TPMS', tag: 'TPMS', names: { statusTyresStatus: 'all', statusTyreState: 'all',
+        statusTyrePressure: 30000, statusTargetTyrePressure: 'all', statusTyreTemperature: 30000 } },   // 1.10.0
     { id: 'de.bmw.powertrain.Powertrain', tag: 'PT', names: { dataDisplayGearboxSecure: 300 } },
     { id: 'de.bmw.infotainment.misc.MDrive', tag: 'MDrive', names: { dataDisplayGearbox: 'all' } },
     { id: 'de.bmw.infrastructure.VehicleInformation', tag: 'VehInfo', names: { StatusReverseGear: 'all', statusGearboxDrive: 'all', DataPowerTrain2: 1000 } },
     { id: 'de.bmw.environmentalmodel.SignRecognitionFrontCamera', tag: 'SignCam', names: { TrafficSignRecognitionFrontCamera: 1000 } },
+    // 1.10.0 for the HUD, from other apps' code (facts only); none of them seen on this car yet.
+    // Traffic light: a message is ONE light of those in view, about 14 a second, so the raw value is only a sample and the
+    // hook below writes every light by its ID. Place, status and quality are what may tell a real light from a car's lamp.
+    { id: 'de.bmw.environmentalmodel.TrafficLightRecognitionFrontCameraLegacy', tag: 'TLight', avail: true, names: { RecognitionTrafficLightCamera: 10000 } },
+    // the combined speed limit (presentClassLimitSpeed x 5 km/h elsewhere), not the single signs of SignCam
+    { id: 'de.bmw.dass.TrafficSignRecognition', tag: 'TSR', avail: true, names: { TrafficSignRecognition: 1000 } },
+    { id: 'de.bmw.body.Wiper', tag: 'Wiper', avail: true, names: { rainSensorWiperSpeed: 2000, wiper: 2000 } },
+    { id: 'de.bmw.environmentalmodel.environmentalconditions.Weather', tag: 'Weather', avail: true, names: { RecognitionWeather: 5000 } },
+    // only whether a position arrives and its kind of fix (PICK below): the position itself is never written
+    { id: 'de.bmw.infotainment.navigation.positioning.Positioning', tag: 'Pos', avail: true, names: { rawPositionData: 5000 } },
     { id: 'de.bmw.environmentalmodel.LaneBoundaries', tag: 'Lane', all: 5000, names: { LaneChange: 'all' } },   // 1.4.0: boundaries 12 KB a line, one every 5 s
     // 1.2.0 camera path for an ID6.5 turn view: Turn View's request (ICAM2Proxy) got no answer on this car, so watch which
     // camera / video service wakes up while the stock camera is shown (reverse, camera button, PDC at low speed).
@@ -365,6 +378,27 @@ HOOKS['KombiIF.statusHUDSelection'] = (v) => {
 };
 // 1.9.0: does a phone map guide right now? (the centre screen is taken more often then)
 HOOKS['AA.projectedGuidanceActive'] = (v) => { const x = v && typeof v === 'object' ? v.projectedGuidanceActive : v; ctx.guiding = x === true || x === 1 || x === 'true'; };
+// 1.10.0: traffic lights, each ID by itself: a line at once when its colour, arrow, direction, status or quality changes, and
+// every 0.5 s while only its place changes. 63 = no light: one line (null) when none has come for a second.
+const LIGHT_MOVE_MS = 500, LIGHT_GONE_MS = 1000, LIGHT_NONE = 63, LIGHT = 'TLight.light';
+let lights = {}, lightAt = 0;
+function lightLine(d) {
+    const st = stats[LIGHT] || (stats[LIGHT] = { n: 0, logged: 0, last: null });
+    st.n++; st.logged++; st.last = JSON.stringify(d); line('v', LIGHT, d);
+}
+HOOKS['TLight.RecognitionTrafficLightCamera'] = (v) => {
+    if (!v || typeof v !== 'object' || typeof v.trafficLightID !== 'number') return;
+    const now = Date.now(), id = v.trafficLightID;
+    if (id === LIGHT_NONE) { if (lightAt && now - lightAt >= LIGHT_GONE_MS) { lights = {}; lightAt = 0; lightLine(null); } return; }
+    lightAt = now;
+    const d = { id: id, color: some(v.trafficLightColor), arrow: some(v.trafficLightArrow), dir: some(v.trafficLightIndicateDirection), status: some(v.trafficLightStatus),
+        q: some(v.qualityRecognitionTrafficLight), x: some(v.trafficLightPositionX), y: some(v.trafficLightPositionY), z: some(v.trafficLightPositionZ) };
+    const what = [d.color, d.arrow, d.dir, d.status, d.q].join(), place = [d.x, d.y, d.z].join(), was = lights[id];
+    if (was && was.what === what && (was.place === place || now - was.at < LIGHT_MOVE_MS)) return;
+    lights[id] = { what: what, place: place, at: now }; lightLine(d);
+};
+// 1.10.0: values cut down before anything is written
+const PICK = { 'Pos.rawPositionData': (v) => ({ fix: some((v || {}).fixType), position: !!(v && v.position) }) };
 // Event groups: on the 2026-12-02 parked probe (Cluster Redline) every FASuS value that came was in event group 1 and
 // none of group 2 (where the longitudinal guidance is). The counts per group go to the log every 5 min and to the app,
 // so a drive shows at once whether group 2 ever arrives on this car.
@@ -509,7 +543,7 @@ function recorder(name, mode, big) {
     };
     return (raw) => {
         st.n++;
-        let val; try { val = plain(raw); } catch (e) { val = String(raw); }
+        let val; try { val = plain(raw); if (PICK[name]) val = PICK[name](val); } catch (e) { val = PICK[name] ? null : String(raw); }
         let key; try { key = JSON.stringify(val); } catch (e) { key = String(val); }
         if (name === 'Speed.vehicleSpeed') ctx.spd = speedOf(val);
         if (hook) hook(val);

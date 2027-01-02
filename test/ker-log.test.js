@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Offline test of ker-log 1.9.0 and the KER Log app's control client, on a POSIX box:
+// Offline test of ker-log 1.10.0 and the KER Log app's control client, on a POSIX box:
 // fake SOME/IP (fixtures/fake-someip.js), fake grabber, a fake "USB stick" folder, a fake /var/opt.
 //
 //   node test/ker-log.test.js
@@ -118,6 +118,13 @@ const logLines = () => fs.readdirSync(path.join(T, 'car', 'logs')).map((n) => fs
     assert.deepStrictEqual(L.filter((l) => l.s === 'AA.projectedGuidanceActive').map((l) => l.v), [false, true], 'AA guidance flag');
     assert.ok(!L.some((l) => JSON.stringify(l).indexOf('secret') >= 0 || /Speech|RouteHelper\.other/.test(l.s || '')), 'places, speech and the rest not recorded');
 
+    // 1.10.0: each traffic light by itself: first seen and changed at once, the place alone not within 0.5 s, gone once
+    assert.deepStrictEqual(L.filter((l) => l.s === 'TLight.light').map((l) => l.v && [l.v.id, l.v.color, l.v.x]), [[7, 0, 60], [9, 2, 61], [9, 0, 61], null], 'traffic lights');
+    assert.deepStrictEqual(L.find((l) => l.s === 'TLight.light').v, { id: 7, color: 0, arrow: 0, dir: 0, status: 1, q: 2, x: 60, y: 3, z: 5 }, 'place and quality kept');
+    assert.ok(['TSR.TrafficSignRecognition', 'Wiper.rainSensorWiperSpeed', 'TPMS.statusTyrePressure'].every((n) => L.some((l) => l.s === n)), 'limit, rain, tyres recorded');
+    assert.deepStrictEqual(L.filter((l) => /^Pos\./.test(l.s || '') && l.k === 'v').map((l) => l.v), [{ fix: 'FIX_3D', position: true }], 'the position arrives, but is not written');
+    assert.ok(!/37\.12|127\.12/.test(JSON.stringify(L)), 'no position anywhere in the log');
+
     // centre screen: off by default (1.4.1), the app's button turns it on and it is kept
     await new Promise((r) => setTimeout(r, 1500));
     assert.strictEqual(c.status.centerOn, false);
@@ -165,7 +172,7 @@ const logLines = () => fs.readdirSync(path.join(T, 'car', 'logs')).map((n) => fs
     assert.strictEqual(fs.readFileSync(path.join(base, 'apps/ambient/ambient.log'), 'utf8'), 'ambient log\n');
     assert.ok(fs.existsSync(path.join(base, 'apps/cluster/status.txt')));
     assert.ok(JSON.parse(fs.readFileSync(path.join(base, 'diag/diag-scan.json'), 'utf8')).scan['60'].found.D001 === '09');
-    assert.ok(/ker-log 1\.9\.0/.test(fs.readFileSync(path.join(base, 'status.txt'), 'utf8')));
+    assert.ok(/ker-log 1\.10\.0/.test(fs.readFileSync(path.join(base, 'status.txt'), 'utf8')));
 
     // 1.4.0: a log the car has dropped stays on the stick
     fs.writeFileSync(path.join(base, 'logs', 'drive-19990101-000000-01.jsonl'), '{}\n');

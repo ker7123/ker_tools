@@ -400,6 +400,90 @@
      }
     }
    }
+  },
+  "de.bmw.environmentalmodel.TrafficLightRecognitionFrontCameraLegacy": {
+   "name": "TrafficLightRecognitionFrontCameraLegacy",
+   "serviceId": 950,
+   "events": {
+    "RecognitionTrafficLightCamera": {
+     "eventId": 32769,
+     "eventgroups": [
+      1
+     ]
+    }
+   },
+   "fields": {}
+  },
+  "de.bmw.dass.TrafficSignRecognition": {
+   "name": "TrafficSignRecognition",
+   "serviceId": 951,
+   "events": {
+    "TrafficSignRecognition": {
+     "eventId": 32769,
+     "eventgroups": [
+      1
+     ]
+    }
+   },
+   "fields": {}
+  },
+  "de.bmw.body.Wiper": {
+   "name": "Wiper",
+   "serviceId": 952,
+   "fields": {
+    "rainSensorWiperSpeed": {
+     "notifier": {
+      "eventgroups": [
+       1
+      ],
+      "id": 32769
+     }
+    },
+    "wiper": {
+     "notifier": {
+      "eventgroups": [
+       1
+      ],
+      "id": 32770
+     }
+    }
+   }
+  },
+  "de.bmw.infotainment.vehicle.TPMS": {
+   "name": "TPMS",
+   "serviceId": 953,
+   "fields": {
+    "statusTyrePressure": {
+     "notifier": {
+      "eventgroups": [
+       1
+      ],
+      "id": 32769
+     }
+    }
+   }
+  },
+  "de.bmw.infotainment.navigation.positioning.Positioning": {
+   "name": "Positioning",
+   "serviceId": 954,
+   "fields": {
+    "rawPositionData": {
+     "notifier": {
+      "eventgroups": [
+       1
+      ],
+      "id": 32769
+     }
+    },
+    "currentLocation": {
+     "notifier": {
+      "eventgroups": [
+       1
+      ],
+      "id": 32770
+     }
+    }
+   }
   }
  }
 }
