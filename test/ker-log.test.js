@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Offline test of ker-log 1.10.0 and the KER Log app's control client, on a POSIX box:
+// Offline test of ker-log 1.11.0 and the KER Log app's control client, on a POSIX box:
 // fake SOME/IP (fixtures/fake-someip.js), fake grabber, a fake "USB stick" folder, a fake /var/opt.
 //
 //   node test/ker-log.test.js
@@ -125,6 +125,10 @@ const logLines = () => fs.readdirSync(path.join(T, 'car', 'logs')).map((n) => fs
     assert.deepStrictEqual(L.filter((l) => /^Pos\./.test(l.s || '') && l.k === 'v').map((l) => l.v), [{ fix: 'FIX_3D', position: true }], 'the position arrives, but is not written');
     assert.ok(!/37\.12|127\.12/.test(JSON.stringify(L)), 'no position anywhere in the log');
 
+    // 1.11.0: the stock views' content, a Map in the car: written out, without places
+    const vc = L.filter((l) => l.s === 'Nav.GuidanceEventList.viewsChanged').map((l) => l.v.content.viewsContent['IC.RB.Main'].eventsInView);
+    assert.deepStrictEqual(vc.map((e) => [e[0].intersection.direction, e[0].intersection.formattedDistance.rawDistance, e[0].intersection.description.elements[0].text]), [['RIGHT', 300, '도봉로'], ['RIGHT', 290, '도봉로']]);
+
     // centre screen: off by default (1.4.1), the app's button turns it on and it is kept
     await new Promise((r) => setTimeout(r, 1500));
     assert.strictEqual(c.status.centerOn, false);
@@ -172,7 +176,7 @@ const logLines = () => fs.readdirSync(path.join(T, 'car', 'logs')).map((n) => fs
     assert.strictEqual(fs.readFileSync(path.join(base, 'apps/ambient/ambient.log'), 'utf8'), 'ambient log\n');
     assert.ok(fs.existsSync(path.join(base, 'apps/cluster/status.txt')));
     assert.ok(JSON.parse(fs.readFileSync(path.join(base, 'diag/diag-scan.json'), 'utf8')).scan['60'].found.D001 === '09');
-    assert.ok(/ker-log 1\.10\.0/.test(fs.readFileSync(path.join(base, 'status.txt'), 'utf8')));
+    assert.ok(/ker-log 1\.11\.0/.test(fs.readFileSync(path.join(base, 'status.txt'), 'utf8')));
 
     // 1.4.0: a log the car has dropped stays on the stick
     fs.writeFileSync(path.join(base, 'logs', 'drive-19990101-000000-01.jsonl'), '{}\n');

@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// ker-log 1.10.0: one service for everything we collect from the car, and the only thing that writes to the USB stick.
+// ker-log 1.11.0: one service for everything we collect from the car, and the only thing that writes to the USB stick.
 // Replaces ker-drive-logger (0.6.2), "Drive log -> USB" (ker_drive_log_usb) and "SOME/IP catalog -> USB" (ker-someip-export).
 //
+//  - 1.11.0: the stock guidance views' content (GuidanceEventList.viewsChanged): it comes as a Map, which was written as {} until now.
 //  - 1.10.0: the front camera's traffic lights (each light by itself, TLight.light), the combined speed limit, rain, weather,
 //    tyre pressures; whether the car's position arrives (never the position itself)
 //  - 1.9.0: navigation guidance (BMW's Guidance service, the Android Auto / CarPlay guidance flags); while a phone map guides,
@@ -27,7 +28,7 @@ const path = require('path');
 const cp = require('child_process');
 const zlib = require('zlib');
 
-const VERSION = '1.10.0';
+const VERSION = '1.11.0';
 const ROOT = process.env.KER_LOG_ROOT || '/var/opt/ker-log';
 const DATA = path.join(ROOT, 'logs');
 const CENTER = path.join(ROOT, 'center');
@@ -217,7 +218,7 @@ function discover() {
             if (hits.length) {
                 const tag = 'Nav.' + short, names = {};
                 hits.forEach((n) => { names[n] = NAV_EVERY_MS; });
-                WANT.push({ id: id, tag: tag, big: true, avail: true, names: names }); have.add(id); navs.push(tag + '(' + hits.join(',') + ')');
+                WANT.push({ id: id, tag: tag, big: short !== 'GuidanceEventList', avail: true, names: names }); have.add(id); navs.push(tag + '(' + hits.join(',') + ')');
                 return;
             }
         }
@@ -397,8 +398,14 @@ HOOKS['TLight.RecognitionTrafficLightCamera'] = (v) => {
     if (was && was.what === what && (was.place === place || now - was.at < LIGHT_MOVE_MS)) return;
     lights[id] = { what: what, place: place, at: now }; lightLine(d);
 };
+// 1.11.0: the turns the stock cluster and HUD are given (Android Auto's too). Left out: where things are (coordinates, road links) and what a destination is.
+const NAV_DROP = /^(roadlinks|poi|poiId|chargingInfo|sourceId|trafficSegmentsInfo|serviceIconHandles|cost|uid)$/;
+function dropPlaces(v) {
+    if (Array.isArray(v)) return v.map(dropPlaces); if (!v || typeof v !== 'object') return v;
+    const o = {}; Object.keys(v).forEach((k) => { if (!NAV_DROP.test(k)) o[k] = k === 'destinationManeuver' && v[k] && typeof v[k] === 'object' ? { formattedDistance: v[k].formattedDistance, position: v[k].position } : dropPlaces(v[k]); }); return o;
+}
 // 1.10.0: values cut down before anything is written
-const PICK = { 'Pos.rawPositionData': (v) => ({ fix: some((v || {}).fixType), position: !!(v && v.position) }) };
+const PICK = { 'Nav.GuidanceEventList.viewsChanged': dropPlaces, 'Pos.rawPositionData': (v) => ({ fix: some((v || {}).fixType), position: !!(v && v.position) }) };
 // Event groups: on the 2026-12-02 parked probe (Cluster Redline) every FASuS value that came was in event group 1 and
 // none of group 2 (where the longitudinal guidance is). The counts per group go to the log every 5 min and to the app,
 // so a drive shows at once whether group 2 ever arrives on this car.
@@ -509,6 +516,9 @@ function plain(v, depth) {
     depth = depth || 0;
     if (Buffer.isBuffer(v)) return v.toString('hex');
     if (Array.isArray(v)) return v.map((x) => plain(x, depth + 1));
+    const kind = v && typeof v === 'object' ? Object.prototype.toString.call(v) : '';
+    if (kind === '[object Map]') { const o = {}; v.forEach((x, k) => { o[String(k)] = plain(x, depth + 1); }); return o; }      // 1.11.0: the car's map types
+    if (kind === '[object Set]') { const a = []; v.forEach((x) => a.push(plain(x, depth + 1))); return a; }
     if (v && typeof v === 'object') {
         const o = {}, n = typeof v.numberOfObjects === 'number' ? v.numberOfObjects : -1;
         Object.keys(v).forEach((k) => {

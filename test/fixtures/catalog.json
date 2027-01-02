@@ -484,6 +484,28 @@
      }
     }
    }
+  },
+  "de.bmw.infotainment.navigation.guiding.GuidanceEventList": {
+   "name": "GuidanceEventList",
+   "serviceId": 64283,
+   "fields": {
+    "registeredViews": {
+     "notifier": {
+      "eventgroups": [
+       1
+      ],
+      "id": 32769
+     }
+    }
+   },
+   "events": {
+    "viewsChanged": {
+     "eventId": 32770,
+     "eventgroups": [
+      2
+     ]
+    }
+   }
   }
  }
 }
