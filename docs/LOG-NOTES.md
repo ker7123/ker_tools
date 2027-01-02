@@ -170,3 +170,7 @@ KER Log 앱 신호 줄의 `ACC` 숫자가 +/-를 누를 때 오르는지 보면 
 - 판정: HUD Redline에서 잘못 인식되던 곳(고속도로, 앞차 불빛)과 진짜 신호등에서 `TLight.light`의 z, y, q, status가 다른지 비교. 앞차는 같은 시각의 `Obj.*`에 있음.
 - `TSR.TrafficSignRecognition`: 다른 앱들은 `presentWithdrawalLimitSpeed`가 1일 때 `presentClassLimitSpeed` × 5 km/h로 읽음.
 - `Pos.rawPositionData`: `PICK`이 좌표를 버리고 수신 종류만 남김.
+
+## 1.11.0 순정 길안내 목록 (2027-01-03)
+- 2027-01-02 주행: 안드로이드 오토 안내를 시작하면 `GuidanceEventList.registeredViews`에 `IC.RB.Main`(계기판), 이어서 `HUD.RB.Main`이 생기고 `viewsChanged`가 안내 중에만 약 490번, 477번 옴. 내용은 Map이라 `{}`로 적혀 잃음(1.11.0에서 고침).
+- 레드라인(jaimeen77-cmyk/apps) 기록: 안드로이드 오토는 다가오는 회전 하나의 종류, 거리, 도로(방향) 이름만 보냄. 다다음 회전, 차로, 제한속도, 단속카메라는 보내지 않음.

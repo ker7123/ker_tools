@@ -44,6 +44,9 @@ const SCRIPT = {
     'KombiIF.statusHUDSelection': [{ mode: 'INDIVIDUAL', configurationHUD: { displayCheckbox: 143363 } }, { mode: 'INDIVIDUAL', configurationHUD: { displayCheckbox: 139267 } },
         { mode: 'INDIVIDUAL', configurationHUD: { displayCheckbox: 139267 } }, { mode: 'BERUHIGTER_MODUS', configurationHUD: { displayCheckbox: 139267 } }],
     // 1.9.0: guidance
+    // 1.11.0: the views come as a Map, as from the car
+    'GuidanceEventList.registeredViews': [['IC.RB.Main']],
+    'GuidanceEventList.viewsChanged': [300, 290].map((m) => ({ content: { viewsContent: new Map([['IC.RB.Main', { configSequenceId: 1, eventsInView: [{ intersection: { uid: 5, direction: 'RIGHT', roadlinks: { value: 'secret' }, formattedDistance: { distance: String(m), unit: 'METER', rawDistance: m }, description: { elements: [{ text: '도봉로' }] } } }, { destinationManeuver: { position: 'LEFT', description: { elements: [{ text: 'secret' }] } } }] }]]) } })),
     'Guidance.nextIntersection': [{ distance: '300', unit: 'METER', rawDistance: 300 }, { distance: '300', unit: 'METER', rawDistance: 300 }],
     'Guidance.conclusiveDart': [{ maneuver: 'intersection' }], 'Guidance.destinationAddress': ['secret'],
     'AndroidAutoProjectedManager.projectedGuidanceActive': [false, true], 'AndroidAutoProjectedManager.projectedSpeechActive': [true],
