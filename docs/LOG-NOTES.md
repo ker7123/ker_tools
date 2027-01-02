@@ -164,3 +164,9 @@ KER Log 앱 신호 줄의 `ACC` 숫자가 +/-를 누를 때 오르는지 보면 
 ## 1.9.0 길안내 신호 (2027-01-01, 차에서 미확인)
 - 근거: james10424/idrive7-custom `docs/HUD_SLOTS.md`. `de.bmw.infotainment.navigation.guiding.Guidance`(`Main_Instance`)에 `nextIntersection`(distance, unit, rawDistance), `conclusiveDart`(maneuver), `currentLaneGuiding`, `currentRoad`. 그 문서도 차가 실제로 채우는지는 확인하지 않았고, 안드로이드 오토 얘기는 없음.
 - 판정: 로그에서 `AA.projectedGuidanceActive`가 true인 동안 `Nav.nextIntersection`·`Nav.conclusiveDart`가 바뀌고 같은 시각의 센터 화면(`scr` 줄)과 맞으면 신호로 길안내를 그림. 안 오면 센터 화면 읽기로 감.
+
+## 1.10.0 신호등, 제한속도, 비, 공기압 (2027-01-02, 차에서 미확인)
+- 신호등 0xD536 `RecognitionTrafficLightCamera`: 메시지 하나가 등 하나, 초당 약 14번(jaimeen77-cmyk/apps의 기록). 한국 G20에서 색 0 빨강, 2 초록, 3 노랑, 화살표 1 왼쪽, ID 63 = 없음. 색 번호는 차마다 다를 수 있음(mariusfpfa/BMW). x, y, z의 단위는 모름.
+- 판정: HUD Redline에서 잘못 인식되던 곳(고속도로, 앞차 불빛)과 진짜 신호등에서 `TLight.light`의 z, y, q, status가 다른지 비교. 앞차는 같은 시각의 `Obj.*`에 있음.
+- `TSR.TrafficSignRecognition`: 다른 앱들은 `presentWithdrawalLimitSpeed`가 1일 때 `presentClassLimitSpeed` × 5 km/h로 읽음.
+- `Pos.rawPositionData`: `PICK`이 좌표를 버리고 수신 종류만 남김.

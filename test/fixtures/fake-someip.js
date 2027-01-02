@@ -48,6 +48,13 @@ const SCRIPT = {
     'Guidance.conclusiveDart': [{ maneuver: 'intersection' }], 'Guidance.destinationAddress': ['secret'],
     'AndroidAutoProjectedManager.projectedGuidanceActive': [false, true], 'AndroidAutoProjectedManager.projectedSpeechActive': [true],
     'RouteHelper.laneInfo': [{ lanes: 3 }], 'RouteHelper.guidanceDestination': ['secret'], 'RouteHelper.other': [1],
+    // 1.10.0: two lights in turn (7 red, 9 green and then red), 7 comes nearer; no light (63) right after is not "gone" yet
+    'TrafficLightRecognitionFrontCameraLegacy.RecognitionTrafficLightCamera': [[7, 0, 60], [9, 2, 61], [7, 0, 59], [9, 2, 61], [9, 0, 61], [63, 15, 255]]
+        .map((a) => ({ trafficLightID: a[0], trafficLightPositionX: a[2], trafficLightPositionY: 3, trafficLightPositionZ: 5, trafficLightStatus: 1, trafficLightArrow: 0,
+            trafficLightIndicateDirection: 0, trafficLightColor: a[1], qualityRecognitionTrafficLight: 2 })).concat([{ trafficLightID: 63, late: 1 }]),
+    'TrafficSignRecognition.TrafficSignRecognition': [{ presentWithdrawalLimitSpeed: 1, presentClassLimitSpeed: 12 }],
+    'Wiper.rainSensorWiperSpeed': [{ intensityRain: 3 }], 'TPMS.statusTyrePressure': [{ actualValuePressureTyreFLH: 24 }],
+    'Positioning.rawPositionData': [{ fixType: 'FIX_3D', position: { latitude: 37.123456, longitude: 127.123456 } }], 'Positioning.currentLocation': ['secret'],
     'Powertrain.dataDisplayGearboxSecure': [{ dummy4: 'P' }],
     'Light.Indicators': [{ statusIndicateDirection: 'BEIDE_BLINKER_AUS' }, { statusIndicateDirection: 'BLINKER_LINKS_EIN' }, { statusIndicateDirection: 'BEIDE_BLINKER_AUS' }]
 };
@@ -70,7 +77,7 @@ module.exports = {
                 const vals = SCRIPT[tag + '.' + o.name] || [];
                 // 1.7.0: the car stops when the test writes this file
                 if (tag + '.' + o.name === 'Speed.vehicleSpeed' && process.env.FAKE_STOP_FILE) { const iv = setInterval(() => { if (require('fs').existsSync(process.env.FAKE_STOP_FILE)) { clearInterval(iv); o.onReceive({ aliveSpeedVehicle: 4, speedVehicleCentreOfGravity: 0 }); } }, 100); }
-                vals.forEach((v, i) => setTimeout(() => o.onReceive(v), 50 + i * 20));
+                vals.forEach((v, i) => setTimeout(() => o.onReceive(v), (v && v.late ? 1300 : 50) + i * 20));
                 return Promise.resolve();
             }
         });
